@@ -30,7 +30,15 @@ pub struct Config {
     pub target_levels: Vec<(String, LevelFilter)>,
 }
 
-const NOISY_TARGETS: &[(&str, LevelFilter)] = &[("gpui::window::a11y", LevelFilter::Warn)];
+/// The audio decoder logs an info or warning line per damaged frame, thousands
+/// per bad file, which buries everything else; keep only its errors.
+const NOISY_TARGETS: &[(&str, LevelFilter)] = &[
+    ("gpui::window::a11y", LevelFilter::Warn),
+    ("symphonia_bundle_mp3", LevelFilter::Error),
+    ("symphonia_core", LevelFilter::Error),
+    ("symphonia_format_isomp4", LevelFilter::Error),
+    ("symphonia_metadata", LevelFilter::Error),
+];
 
 impl Default for Config {
     fn default() -> Self {
