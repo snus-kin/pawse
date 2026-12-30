@@ -26,6 +26,7 @@ pub static HI: Strings = lang! {
     add_to_playlist: "प्लेलिस्ट में जोड़ें",
     remove_from_playlist: "प्लेलिस्ट से हटाएँ",
     add_to_queue: "क़तार में जोड़ें",
+    play_next: "अगला चलाएँ",
     add_album_to_queue: "एल्बम को क़तार में जोड़ें",
     add_artist_tracks_to_queue: "कलाकार के ट्रैक क़तार में जोड़ें",
     full_albums_tooltip: "कुछ एल्बम केवल वे ट्रैक दिखाते हैं जिनमें यह कलाकार शामिल है। इसे चालू करें ताकि वे एल्बम पूरे दिखें, अन्य कलाकारों के ट्रैक सहित।",

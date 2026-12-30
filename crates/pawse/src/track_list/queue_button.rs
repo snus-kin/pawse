@@ -31,6 +31,19 @@ pub fn append_tracks_to_queue(tracks: Vec<Rc<Track>>, cx: &mut App) {
     crate::services::queue_mutated(cx);
 }
 
+/// Puts `tracks` straight after the current one.
+pub fn play_tracks_next(tracks: Vec<Rc<Track>>, cx: &mut App) {
+    if tracks.is_empty() {
+        return;
+    }
+    let dedup = cx.global::<SettingsStore>().queue_deduplication();
+    cx.global::<Services>()
+        .playback_queue
+        .borrow_mut()
+        .insert_next(tracks, dedup);
+    crate::services::queue_mutated(cx);
+}
+
 pub fn replace_queue_and_play(
     tracks: Vec<Rc<Track>>,
     index: usize,
@@ -56,6 +69,28 @@ pub fn play_replacing_queue(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let add = tracks.get(index).cloned().into_iter().collect();
+    replace_or_add(tracks, index, source, add, window, cx);
+}
+
+/// Plays a whole album or artist. A queue built by hand is only replaced after
+/// asking, and "Add to queue" then adds all of the tracks.
+pub fn play_all(tracks: Vec<Rc<Track>>, window: &mut Window, cx: &mut App) {
+    let Some(first) = tracks.iter().position(|track| track.available) else {
+        return;
+    };
+    let add = tracks.clone();
+    replace_or_add(tracks, first, QueueSource::Unknown, add, window, cx);
+}
+
+fn replace_or_add(
+    tracks: Vec<Rc<Track>>,
+    index: usize,
+    source: QueueSource,
+    add: Vec<Rc<Track>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if tracks.get(index).is_some_and(|track| !track.available) {
         return;
     }
@@ -64,10 +99,9 @@ pub fn play_replacing_queue(
         return;
     }
     let tracks = Rc::new(tracks);
-    let clicked = tracks.get(index).cloned();
     window.open_dialog(cx, move |dialog, _, _| {
         let tracks = tracks.clone();
-        let clicked = clicked.clone();
+        let add = add.clone();
         dialog
             .overlay_closable(false)
             .close_button(false)
@@ -80,9 +114,7 @@ pub fn play_replacing_queue(
                         Button::new("dialog-add-to-queue")
                             .label(tr().add_to_queue.clone())
                             .on_click(move |_, window, cx| {
-                                if let Some(track) = clicked.clone() {
-                                    append_tracks_to_queue(vec![track], cx);
-                                }
+                                append_tracks_to_queue(add.clone(), cx);
                                 window.close_dialog(cx);
                             }),
                     )

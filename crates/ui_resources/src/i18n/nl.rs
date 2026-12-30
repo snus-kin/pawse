@@ -26,6 +26,7 @@ pub static NL: Strings = lang! {
     add_to_playlist: "Aan afspeellijst toevoegen",
     remove_from_playlist: "Uit afspeellijst verwijderen",
     add_to_queue: "Aan wachtrij toevoegen",
+    play_next: "Hierna afspelen",
     add_album_to_queue: "Album aan wachtrij toevoegen",
     add_artist_tracks_to_queue: "Nummers van artiest aan wachtrij toevoegen",
     full_albums_tooltip: "Sommige albums tonen alleen de nummers waaraan deze artiest meewerkte. Schakel dit in om die albums volledig te tonen, inclusief nummers van andere artiesten.",

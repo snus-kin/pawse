@@ -26,6 +26,7 @@ pub static SV: Strings = lang! {
     add_to_playlist: "Lägg till i spellista",
     remove_from_playlist: "Ta bort från spellista",
     add_to_queue: "Lägg till i kön",
+    play_next: "Spela härnäst",
     add_album_to_queue: "Lägg till album i kön",
     add_artist_tracks_to_queue: "Lägg till artistens låtar i kön",
     full_albums_tooltip: "Vissa album visar bara låtarna som den här artisten medverkade på. Slå på för att visa dessa album i sin helhet, inklusive låtar av andra artister.",

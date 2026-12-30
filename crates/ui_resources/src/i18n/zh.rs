@@ -26,6 +26,7 @@ pub static ZH: Strings = lang! {
     add_to_playlist: "添加到播放列表",
     remove_from_playlist: "从播放列表移除",
     add_to_queue: "添加到队列",
+    play_next: "下一首播放",
     add_album_to_queue: "将专辑添加到队列",
     add_artist_tracks_to_queue: "将艺术家的曲目添加到队列",
     full_albums_tooltip: "有些专辑只显示此艺人参与的曲目。开启后可完整显示这些专辑，包括其他艺人的曲目。",

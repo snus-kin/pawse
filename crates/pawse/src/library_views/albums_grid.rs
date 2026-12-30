@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+use crate::library_views::item_menu::{MenuTarget, item_menu};
 use gpui::{
     AnyElement, Context, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
     RenderImage, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
+use gpui_component::menu::ContextMenuExt;
 use gpui_component::{h_flex, v_flex};
 use ui_components::cover_thumb::cover_tile;
 
@@ -96,6 +98,7 @@ fn grid_tile(
     cx: &mut Context<AlbumsView>,
 ) -> AnyElement {
     let row = &view.row_data[ix];
+    let target = MenuTarget::Album(row.id);
     let albums_all_ix = row.albums_all_ix;
 
     let tile = v_flex()
@@ -148,5 +151,6 @@ fn grid_tile(
             album: this.albums_all[albums_all_ix].clone(),
         });
     }))
+    .context_menu(move |menu, _, _| item_menu(menu, target))
     .into_any_element()
 }

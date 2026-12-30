@@ -1,3 +1,5 @@
+use crate::library_views::item_menu::{MenuTarget, item_menu};
+use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -630,6 +632,7 @@ fn album_row(
     cx: &mut Context<AlbumsView>,
 ) -> gpui::AnyElement {
     let row = &view.row_data[row_ix];
+    let target = MenuTarget::Album(row.id);
     let albums_all_ix = row.albums_all_ix;
 
     let cover_el = cover_thumb(
@@ -724,5 +727,6 @@ fn album_row(
                 album: this.albums_all[albums_all_ix].clone(),
             });
         }))
+        .context_menu(move |menu, _, _| item_menu(menu, target))
         .into_any_element()
 }

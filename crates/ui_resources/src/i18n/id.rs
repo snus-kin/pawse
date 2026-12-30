@@ -26,6 +26,7 @@ pub static ID: Strings = lang! {
     add_to_playlist: "Tambahkan ke playlist",
     remove_from_playlist: "Hapus dari playlist",
     add_to_queue: "Tambahkan ke antrean",
+    play_next: "Putar berikutnya",
     add_album_to_queue: "Tambahkan album ke antrean",
     add_artist_tracks_to_queue: "Tambahkan lagu artis ke antrean",
     full_albums_tooltip: "Beberapa album hanya menampilkan lagu yang dibawakan artis ini. Aktifkan untuk menampilkan album tersebut secara penuh, termasuk lagu dari artis lain.",
