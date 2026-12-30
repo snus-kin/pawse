@@ -38,6 +38,7 @@ pub static ID: Strings = lang! {
 
     settings: "Pengaturan",
     search_placeholder: "Cari...",
+    tab_home: "Beranda",
     tab_albums: "Album",
     tab_artists: "Artis",
     tab_genres: "Genre",

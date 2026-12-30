@@ -38,6 +38,7 @@ pub static UK: Strings = lang! {
 
     settings: "Налаштування",
     search_placeholder: "Пошук...",
+    tab_home: "Головна",
     tab_albums: "Альбоми",
     tab_artists: "Виконавці",
     tab_genres: "Жанри",

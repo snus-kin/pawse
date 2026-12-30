@@ -38,6 +38,7 @@ pub static KO: Strings = lang! {
 
     settings: "설정",
     search_placeholder: "검색...",
+    tab_home: "홈",
     tab_albums: "앨범",
     tab_artists: "아티스트",
     tab_genres: "장르",

@@ -8,6 +8,7 @@ use crate::library_views::albums_view::{AlbumSelectedEvent, AlbumsView, OpenLibr
 use crate::library_views::artists_view::{ArtistSelectedEvent, ArtistsView};
 use crate::library_views::genres_view::{GenreSelectedEvent, GenresView};
 use crate::library_views::grouped_tracks_view::GroupedTracksView;
+use crate::library_views::home_view::HomeView;
 use crate::library_views::liked_view::LikedView;
 use crate::library_views::playlist_tracks_view::PlaylistTracksView;
 use crate::library_views::playlists_view::{
@@ -30,6 +31,7 @@ pub enum LibraryViewEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryRootTab {
+    Home,
     Albums,
     Artists,
     Genres,
@@ -117,7 +119,9 @@ impl OptionalTabs {
                 self.playlists
             }
             NavKey::Root(LibraryRootTab::Genres) | NavKey::Genre(_) => self.genres,
-            NavKey::Root(LibraryRootTab::Albums | LibraryRootTab::Artists)
+            NavKey::Root(
+                LibraryRootTab::Home | LibraryRootTab::Albums | LibraryRootTab::Artists,
+            )
             | NavKey::Album(_)
             | NavKey::Artist(..) => true,
         }
@@ -131,6 +135,8 @@ struct GenresRoot {
 
 pub struct LibraryView {
     stack: Vec<NavEntry>,
+    home_view: Entity<HomeView>,
+    _home_subscriptions: [Subscription; 2],
     albums_view: Entity<AlbumsView>,
     artists_view: Entity<ArtistsView>,
     genres: Option<GenresRoot>,
@@ -148,6 +154,16 @@ pub struct LibraryView {
 impl LibraryView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let albums_view = cx.new(|cx| AlbumsView::new(window, cx));
+        let home_view = cx.new(HomeView::new);
+        let home_subscriptions = [
+            cx.subscribe(&home_view, |this, _, event: &AlbumSelectedEvent, cx| {
+                this.show_album_tracks(event.album.clone(), cx);
+            }),
+            cx.subscribe(&home_view, |this, _, event: &ArtistSelectedEvent, cx| {
+                let grouping = cx.global::<SettingsStore>().artists_grouping();
+                this.show_artist_tracks(event.artist.clone(), grouping, cx);
+            }),
+        ];
         let artists_view = cx.new(|cx| ArtistsView::new(window, cx));
         let liked_view = cx.new(|cx| LikedView::new(window, cx));
         let playlists_view = cx.new(|cx| PlaylistsView::new(window, cx));
@@ -206,7 +222,9 @@ impl LibraryView {
         });
 
         Self {
-            stack: vec![NavEntry::Root(LibraryRootTab::Albums)],
+            stack: vec![NavEntry::Root(LibraryRootTab::Home)],
+            home_view,
+            _home_subscriptions: home_subscriptions,
             albums_view,
             artists_view,
             genres: None,
@@ -261,6 +279,10 @@ impl LibraryView {
         if same_root {
             return;
         }
+        if tab == LibraryRootTab::Home {
+            // Pick up what has been played since it was last shown.
+            self.home_view.update(cx, |view, cx| view.reload(cx));
+        }
         if tab == LibraryRootTab::Genres {
             self.ensure_genres_view(cx);
         }
@@ -271,6 +293,8 @@ impl LibraryView {
 
     pub fn apply_search(&mut self, query: &str, cx: &mut Context<Self>) {
         match self.stack.last() {
+            // Home has no search field.
+            Some(NavEntry::Root(LibraryRootTab::Home)) => {}
             Some(NavEntry::Root(LibraryRootTab::Albums)) => {
                 self.albums_view.update(cx, |v, cx| v.set_filter(query, cx));
             }
@@ -522,6 +546,9 @@ impl EventEmitter<LibraryViewEvent> for LibraryView {}
 impl Render for LibraryView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div().relative().size_full().child(match self.stack.last() {
+            Some(NavEntry::Root(LibraryRootTab::Home)) => {
+                v_flex().size_full().child(self.home_view.clone())
+            }
             Some(NavEntry::Root(LibraryRootTab::Albums)) => {
                 v_flex().size_full().child(self.albums_view.clone())
             }

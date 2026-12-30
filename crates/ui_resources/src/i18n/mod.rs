@@ -107,6 +107,7 @@ pub struct Strings {
     // --- Header / navigation ---
     pub settings: SharedString,
     pub search_placeholder: SharedString,
+    pub tab_home: SharedString,
     pub tab_albums: SharedString,
     pub tab_artists: SharedString,
     pub tab_genres: SharedString,

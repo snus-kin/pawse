@@ -38,6 +38,7 @@ pub static CS: Strings = lang! {
 
     settings: "Nastavení",
     search_placeholder: "Hledat...",
+    tab_home: "Domů",
     tab_albums: "Alba",
     tab_artists: "Interpreti",
     tab_genres: "Žánry",

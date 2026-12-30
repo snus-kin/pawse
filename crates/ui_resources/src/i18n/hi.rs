@@ -38,6 +38,7 @@ pub static HI: Strings = lang! {
 
     settings: "सेटिंग्स",
     search_placeholder: "खोजें...",
+    tab_home: "होम",
     tab_albums: "एल्बम",
     tab_artists: "कलाकार",
     tab_genres: "शैलियाँ",

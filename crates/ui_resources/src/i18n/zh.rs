@@ -38,6 +38,7 @@ pub static ZH: Strings = lang! {
 
     settings: "设置",
     search_placeholder: "搜索...",
+    tab_home: "首页",
     tab_albums: "专辑",
     tab_artists: "艺术家",
     tab_genres: "流派",

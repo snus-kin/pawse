@@ -189,9 +189,12 @@ impl FullCoverSource {
             };
             let format = sniff_image_format(&bytes)?;
             let aspect = image_aspect(&bytes);
-            let image = Image::from_bytes(format, bytes)
-                .to_image_data(renderer)
-                .ok()?;
+            let image = match crate::cover_art_cache::decode_transparent(&bytes) {
+                Some(image) => image,
+                None => Image::from_bytes(format, bytes)
+                    .to_image_data(renderer)
+                    .ok()?,
+            };
             Some((image, aspect))
         };
         if is_remote {

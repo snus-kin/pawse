@@ -154,6 +154,15 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
         })
         .when(!has_back, |d| {
             d.child(tab_icon_button(
+                "tab_home",
+                "icons/s1-home.svg",
+                active_tab == Some(LibraryRootTab::Home),
+                LibraryRootTab::Home,
+                colors,
+                scale,
+                cx,
+            ))
+            .child(tab_icon_button(
                 "tab_albums",
                 "icons/s1-albums.svg",
                 active_tab == Some(LibraryRootTab::Albums),
@@ -251,6 +260,7 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
                     .child(
                         div()
                             .w(px(SEARCH_WIDTH))
+                            .when(active_tab == Some(LibraryRootTab::Home), |d| d.invisible())
                             .relative()
                             .when(in_title_bar, guard)
                             .child(
@@ -393,6 +403,7 @@ fn tab_icon_button(
         .hover(move |s| s.bg(hover_bg))
         .tooltip(move |window, cx| {
             let label = match tab {
+                LibraryRootTab::Home => tr().tab_home.clone(),
                 LibraryRootTab::Albums => tr().tab_albums.clone(),
                 LibraryRootTab::Artists => tr().tab_artists.clone(),
                 LibraryRootTab::Genres => tr().tab_genres.clone(),
