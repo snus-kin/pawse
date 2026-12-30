@@ -2580,6 +2580,44 @@ impl LibraryRepository for SqliteLibrary {
         .map_err(LibraryError::Database)
     }
 
+    fn track_activity(&self) -> Result<Vec<crate::TrackActivity>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT t.id, t.album_id, t.path, m.created_at, \
+                    COALESCE(p.last_played, 0), COALESCE(p.plays, 0) \
+             FROM tracks t \
+             JOIN media_items m ON m.id = t.id \
+             LEFT JOIN (SELECT track_id, MAX(started_at) AS last_played, COUNT(*) AS plays \
+                        FROM plays WHERE qualified = 1 GROUP BY track_id) p \
+               ON p.track_id = t.id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(crate::TrackActivity {
+                track_id: row.get(0)?,
+                album_id: row.get(1)?,
+                path: row.get(2)?,
+                added: row.get(3)?,
+                last_played: row.get(4)?,
+                plays: row.get(5)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(LibraryError::Database)
+    }
+
+    fn artist_track_ids(&self, grouping: ArtistGrouping) -> Result<Vec<(i64, i64)>> {
+        let conn = self.conn.lock().unwrap();
+        let ctes = membership_ctes(grouping);
+        let sql = format!(
+            "WITH {ctes} SELECT DISTINCT u.artist_id, u.track_id FROM u \
+             WHERE u.artist_id IN (SELECT artist_id FROM m)"
+        );
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(LibraryError::Database)
+    }
+
     fn artists(&self, grouping: ArtistGrouping) -> Result<Vec<ArtistSummary>> {
         let conn = self.conn.lock().unwrap();
         let ctes = membership_ctes(grouping);

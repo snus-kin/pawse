@@ -4,7 +4,40 @@ use std::ops::Range;
 use gpui::SharedString;
 use ui_resources::i18n::view_menu_strings;
 
+use super::activity::{Activity, ActivityKind};
 use crate::settings_store::{AlbumsSort, ArtistsSort};
+
+impl AlbumsSort {
+    pub(crate) fn activity(self) -> Option<ActivityKind> {
+        match self {
+            AlbumsSort::Artist | AlbumsSort::Title | AlbumsSort::Year => None,
+            AlbumsSort::Added => Some(ActivityKind::Added),
+            AlbumsSort::Modified => Some(ActivityKind::Modified),
+            AlbumsSort::Played => Some(ActivityKind::Played),
+            AlbumsSort::Plays => Some(ActivityKind::Plays),
+        }
+    }
+}
+
+impl ArtistsSort {
+    pub(crate) fn activity(self) -> Option<ActivityKind> {
+        match self {
+            ArtistsSort::Name | ArtistsSort::Tracks => None,
+            ArtistsSort::Added => Some(ActivityKind::Added),
+            ArtistsSort::Modified => Some(ActivityKind::Modified),
+            ArtistsSort::Played => Some(ActivityKind::Played),
+            ArtistsSort::Plays => Some(ActivityKind::Plays),
+        }
+    }
+}
+
+/// Orders by a date or a count, with "never" last whichever way it runs.
+fn compare_activity(a: Activity, b: Activity, kind: ActivityKind, desc: bool) -> Ordering {
+    let (a, b) = (a.get(kind), b.get(kind));
+    (a == 0)
+        .cmp(&(b == 0))
+        .then_with(|| directed(a.cmp(&b), desc))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SectionKey {
@@ -64,6 +97,7 @@ pub(crate) struct AlbumKey {
     artist_section: SectionKey,
     title_section: SectionKey,
     pinned_last: bool,
+    pub(super) activity: Activity,
 }
 
 impl AlbumKey {
@@ -77,6 +111,7 @@ impl AlbumKey {
             title,
             year: year.filter(|y| *y > 0),
             pinned_last,
+            activity: Activity::default(),
         }
     }
 
@@ -98,6 +133,8 @@ impl AlbumKey {
             _ if self.pinned_last => SectionKey::Other,
             AlbumsSort::Artist => self.artist_section,
             AlbumsSort::Title => self.title_section,
+            // Dates and counts have no sections.
+            _ => SectionKey::Other,
         }
     }
 }
@@ -119,6 +156,14 @@ fn compare_albums(a: &AlbumKey, b: &AlbumKey, sort: AlbumsSort, desc: bool) -> O
             AlbumsSort::Year => directed(a.year.cmp(&b.year), desc)
                 .then_with(|| a.artist.cmp(&b.artist))
                 .then_with(|| a.title.cmp(&b.title)),
+            AlbumsSort::Added | AlbumsSort::Modified | AlbumsSort::Played | AlbumsSort::Plays => {
+                sort.activity()
+                    .map_or(Ordering::Equal, |kind| {
+                        compare_activity(a.activity, b.activity, kind, desc)
+                    })
+                    .then_with(|| a.artist.cmp(&b.artist))
+                    .then_with(|| a.title.cmp(&b.title))
+            }
         })
 }
 
@@ -134,6 +179,7 @@ pub(crate) struct ArtistKey {
     section: SectionKey,
     tracks: i64,
     pinned_last: bool,
+    pub(super) activity: Activity,
 }
 
 impl ArtistKey {
@@ -152,6 +198,7 @@ impl ArtistKey {
             name,
             tracks,
             pinned_last,
+            activity: Activity::default(),
         }
     }
 
@@ -176,6 +223,13 @@ fn compare_artists(a: &ArtistKey, b: &ArtistKey, sort: ArtistsSort, desc: bool) 
             .then_with(|| directed(a.name.cmp(&b.name), desc)),
         ArtistsSort::Tracks => {
             directed(a.tracks.cmp(&b.tracks), desc).then_with(|| a.name.cmp(&b.name))
+        }
+        ArtistsSort::Added | ArtistsSort::Modified | ArtistsSort::Played | ArtistsSort::Plays => {
+            sort.activity()
+                .map_or(Ordering::Equal, |kind| {
+                    compare_activity(a.activity, b.activity, kind, desc)
+                })
+                .then_with(|| a.name.cmp(&b.name))
         }
     })
 }
@@ -430,5 +484,17 @@ mod tests {
         ];
         assert_eq!(order_artists(&keys, ArtistsSort::Name, false), vec![0, 1]);
         assert_eq!(keys[0].section(), SectionKey::Letter('A'));
+    }
+
+    #[test]
+    fn never_played_albums_stay_last_both_ways() {
+        let mut keys: Vec<AlbumKey> = ["a", "b", "c"]
+            .iter()
+            .map(|name| AlbumKey::new(name, name, None, false))
+            .collect();
+        keys[1].activity.played = 10;
+        keys[2].activity.played = 20;
+        assert_eq!(order_albums(&keys, AlbumsSort::Played, true), [2, 1, 0]);
+        assert_eq!(order_albums(&keys, AlbumsSort::Played, false), [1, 2, 0]);
     }
 }

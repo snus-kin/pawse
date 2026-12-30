@@ -81,6 +81,19 @@ pub struct AlbumSummary {
     pub artist_id: Option<i64>,
 }
 
+/// What the library knows about one track's history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackActivity {
+    pub track_id: i64,
+    pub album_id: Option<i64>,
+    pub path: String,
+    /// Unix seconds when the library first saw it.
+    pub added: i64,
+    /// Unix seconds of the latest counted play, or 0.
+    pub last_played: i64,
+    pub plays: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSearchEntry {
     pub album_id: i64,

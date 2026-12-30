@@ -1,3 +1,4 @@
+use crate::library_views::activity::{self, ActivityKind};
 use crate::library_views::item_menu::{MenuTarget, item_menu};
 use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
@@ -132,6 +133,8 @@ const STACK_COVERS: usize = 3;
 pub struct ArtistsView {
     artists_all: Vec<music_library::ArtistSummary>,
     keys: Vec<ArtistKey>,
+    activity_for: Option<ActivityKind>,
+    activity_task: Option<Task<()>>,
     pub(super) rows: Vec<ArtistRow>,
     cover_ids: HashMap<i64, Vec<i64>>,
     search_haystacks: HashMap<i64, String>,
@@ -253,6 +256,8 @@ impl ArtistsView {
         let mut this = Self {
             artists_all,
             keys,
+            activity_for: None,
+            activity_task: None,
             rows: Vec::new(),
             cover_ids,
             search_haystacks,
@@ -299,6 +304,7 @@ impl ArtistsView {
                 this.cover_ids = cover_ids;
                 this.search_haystacks = search_haystacks;
                 this.keys = this.artists_all.iter().map(ArtistKey::of).collect();
+                this.activity_for = None;
                 this.recompute_visible(cx);
                 cx.notify();
             })
@@ -317,7 +323,36 @@ impl ArtistsView {
         cx.notify();
     }
 
+    /// Fills in the dates and counts if the sort goes by them, then sorts again.
+    fn load_activity(&mut self, cx: &mut Context<Self>) {
+        let Some(kind) = self.prefs.sort.activity() else {
+            // Read afresh the next time such a sort is picked.
+            (self.activity_for, self.activity_task) = (None, None);
+            return;
+        };
+        if self.activity_for == Some(kind) {
+            return;
+        }
+        self.activity_for = Some(kind);
+        let repo = cx.global::<Services>().library.repo();
+        let grouping = self.grouping;
+        let load =
+            cx.background_spawn(async move { activity::artists(repo.as_ref(), grouping, kind) });
+        self.activity_task = Some(cx.spawn(async move |this, cx| {
+            let found = load.await;
+            this.update(cx, |this, cx| {
+                for (key, item) in this.keys.iter_mut().zip(&this.artists_all) {
+                    key.activity = found.get(&item.id).copied().unwrap_or_default();
+                }
+                this.recompute_visible(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn recompute_visible(&mut self, cx: &mut Context<Self>) {
+        self.load_activity(cx);
         let prefs = self.prefs;
         let order: Vec<usize> = if self.filter.is_empty() {
             view_order::order_artists(&self.keys, prefs.sort, prefs.desc)

@@ -128,14 +128,15 @@ fn albums_menu(
                 .into_iter()
                 .map(|sort| album_sort_row(sort, current, desc, colors)),
         )
-        .child(separator(colors))
-        .child(switch_row(
-            "library-view-group",
-            group_label,
-            settings.albums_grouped(),
-            colors,
-            SettingsStore::set_albums_grouped,
-        ))
+        .when(current.activity().is_none(), |menu| {
+            menu.child(separator(colors)).child(switch_row(
+                "library-view-group",
+                group_label,
+                settings.albums_grouped(),
+                colors,
+                SettingsStore::set_albums_grouped,
+            ))
+        })
         .child(separator(colors))
         .child(section_label(s.show.clone(), colors))
         .child(album_chips(settings, layout, colors))
@@ -359,11 +360,37 @@ fn album_sort_row(
             &s.year,
             (&s.oldest_first, &s.newest_first),
         ),
+        AlbumsSort::Added => (
+            "albums-sort-added",
+            &s.date_added,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        AlbumsSort::Modified => (
+            "albums-sort-modified",
+            &s.date_modified,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        AlbumsSort::Played => (
+            "albums-sort-played",
+            &s.last_played,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        AlbumsSort::Plays => (
+            "albums-sort-plays",
+            &s.play_count,
+            (&s.fewest_first, &s.most_first),
+        ),
     };
     let active = sort == current;
     let hint = if desc { hints.1 } else { hints.0 };
     sort_row(id, label.clone(), hint.clone(), active, colors, move |cx| {
-        save(cx, |s| s.set_albums_sort(sort, active && !desc));
+        // A date or a count starts from the newest or the most.
+        let next_desc = if active {
+            !desc
+        } else {
+            sort.activity().is_some()
+        };
+        save(cx, |s| s.set_albums_sort(sort, next_desc));
     })
 }
 
@@ -379,6 +406,26 @@ fn artist_sort_row(
         ArtistsSort::Tracks => (
             "artists-sort-tracks",
             &s.track_count,
+            (&s.fewest_first, &s.most_first),
+        ),
+        ArtistsSort::Added => (
+            "artists-sort-added",
+            &s.date_added,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        ArtistsSort::Modified => (
+            "artists-sort-modified",
+            &s.date_modified,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        ArtistsSort::Played => (
+            "artists-sort-played",
+            &s.last_played,
+            (&s.oldest_first, &s.newest_first),
+        ),
+        ArtistsSort::Plays => (
+            "artists-sort-plays",
+            &s.play_count,
             (&s.fewest_first, &s.most_first),
         ),
     };

@@ -1,3 +1,4 @@
+mod activity;
 pub mod album_info;
 mod albums_grid;
 pub mod albums_view;
