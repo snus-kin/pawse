@@ -91,8 +91,10 @@ pub fn item_actions(target: MenuTarget, cx: &App) -> impl IntoElement {
     h_flex()
         .gap_1()
         .flex_shrink_0()
-        .opacity(0.)
-        .group_hover(ACTIONS_GROUP, |s| s.opacity(1.))
+        // hidden, not transparent: a transparent button still takes the click that was
+        // meant for the album or artist under it
+        .invisible()
+        .group_hover(ACTIONS_GROUP, |s| s.visible())
         .child(action_button(
             id("play"),
             "icons/play.svg",
