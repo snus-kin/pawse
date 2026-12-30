@@ -33,6 +33,8 @@ pub struct AlbumInfo {
     album_id: i64,
     title: SharedString,
     artist_name: SharedString,
+    /// Every album artist, for display; `artist_name` stays the first, the lookup key.
+    artist_credit: SharedString,
     artist_id: Option<i64>,
     year: Option<i32>,
     cover: Option<Arc<RenderImage>>,
@@ -189,6 +191,7 @@ impl AlbumInfo {
             album_id: album.id,
             title: album.title.clone().into(),
             artist_name: album.artist_name.clone().into(),
+            artist_credit: album.credit().into(),
             artist_id: album.artist_id,
             year: album.year,
             cover,
@@ -387,14 +390,14 @@ impl Render for AlbumInfo {
                                     track_id: None,
                                 });
                             }))
-                            .child(self.artist_name.clone()),
+                            .child(self.artist_credit.clone()),
                     )
                     .into_any_element()
             } else {
                 div()
                     .text_sm()
                     .text_color(muted_fg)
-                    .child(self.artist_name.clone())
+                    .child(self.artist_credit.clone())
                     .into_any_element()
             })
             .child(if let Some(year) = self.year {

@@ -286,7 +286,7 @@ impl HomeView {
             album.cover_art_id,
             false,
             album.title.clone(),
-            album.artist_name.clone(),
+            album.credit(),
             cx,
         )
         .on_click(cx.listener(move |_, _, _, cx| {
