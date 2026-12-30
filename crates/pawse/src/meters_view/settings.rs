@@ -277,20 +277,48 @@ fn module_options(module: MeterModule, cx: &App) -> Div {
             o.loudness_floor_db,
             |o, v| o.loudness_floor_db = v,
         )),
-        MeterModule::Vu => column.child(option(
-            "vu-reference",
-            "0 VU at",
-            &[(-18, "-18 dBFS"), (-14, "-14"), (-9, "-9"), (-6, "-6")],
-            o.vu_reference_db,
-            |o, v| o.vu_reference_db = v,
-        )),
-        MeterModule::Oscilloscope => column.child(option(
-            "scope-window",
-            "Window",
-            &[(10, "10 ms"), (20, "20 ms"), (40, "40 ms")],
-            o.scope_ms,
-            |o, v| o.scope_ms = v,
-        )),
+        MeterModule::Vu => column
+            .child(option(
+                "vu-rise",
+                "Needle",
+                &[
+                    (300, "Standard"),
+                    (600, "Slow"),
+                    (1200, "Slower"),
+                    (2000, "Heavy"),
+                ],
+                o.vu_rise_ms,
+                |o, v| o.vu_rise_ms = v,
+            ))
+            .child(option(
+                "vu-reference",
+                "0 VU at",
+                &[(-18, "-18 dBFS"), (-14, "-14"), (-9, "-9"), (-6, "-6")],
+                o.vu_reference_db,
+                |o, v| o.vu_reference_db = v,
+            )),
+        MeterModule::Oscilloscope => column
+            .child(option(
+                "scope-persistence",
+                "Persistence",
+                &[(0, "Off"), (100, "Short"), (250, "Medium"), (600, "Long")],
+                o.scope_persistence_ms,
+                |o, v| o.scope_persistence_ms = v,
+            ))
+            .child(option(
+                "scope-sweeps",
+                "Sweeps",
+                &[(10, "10/s"), (30, "30/s"), (60, "60/s")],
+                o.scope_sweeps,
+                |o, v| o.scope_sweeps = v,
+            ))
+            .child(option(
+                "scope-window",
+                "Window",
+                &[(10, "10 ms"), (20, "20 ms"), (40, "40 ms")],
+                o.scope_ms,
+                |o, v| o.scope_ms = v,
+            )),
     }
 }
 

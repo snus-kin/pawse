@@ -2,7 +2,7 @@ use gpui::{
     App, Bounds, ContentMask, Font, Hsla, PathBuilder, Pixels, Rgba, SharedString, TextAlign,
     TextRun, Window, fill, point, px, size,
 };
-use spectrum::meters::{Column, HISTORY, VU_REFERENCE_DB, trigger};
+use spectrum::meters::{Column, HISTORY, VU_REFERENCE_DB};
 use spectrum::{MAX_WINDOW, position};
 
 use super::Feed;
@@ -428,26 +428,29 @@ impl Painter<'_> {
     }
 
     fn oscilloscope(&mut self, feed: &Feed, a: Area) {
-        let span = ((feed.rate as f32 * f32::from(self.options.scope_ms) / 1_000.) as usize)
-            .clamp(2, MAX_WINDOW / 4);
-        let from = MAX_WINDOW - span * 3;
-        let mono: Vec<f32> = feed.left[from..]
-            .iter()
-            .zip(&feed.right[from..])
-            .map(|(l, r)| (l + r) / 2.)
-            .collect();
-        let start = trigger(&mono, feed.rate, span);
         let mid = a.y + a.h / 2.;
         self.rect(a.x, mid, a.w, 1., self.palette.fg.opacity(0.1));
-        let points = (a.w as usize).clamp(2, span);
-        let trace: Vec<(f32, f32)> = (0..points)
-            .map(|i| {
-                let t = i as f32 / (points - 1) as f32;
-                let sample = mono[start + (t * (span - 1) as f32) as usize];
-                (a.x + t * a.w, mid - sample.clamp(-1., 1.) * a.h / 2.)
-            })
-            .collect();
-        self.line(&trace, 1.2, self.palette.accent);
+        let fade = f32::from(self.options.scope_persistence_ms) / 1_000.;
+        let newest = feed.traces.len().saturating_sub(1);
+        for (i, (age, samples)) in feed.traces.iter().enumerate() {
+            let (glow, width) = if i == newest {
+                (1., 1.4)
+            } else if fade > 0. {
+                (0.45 * (-age / fade).exp(), 1.)
+            } else {
+                continue;
+            };
+            let last = (samples.len().max(2) - 1) as f32;
+            let trace: Vec<(f32, f32)> = samples
+                .iter()
+                .enumerate()
+                .map(|(x, sample)| {
+                    let y = mid - sample.clamp(-1., 1.) * a.h / 2.;
+                    (a.x + x as f32 / last * a.w, y)
+                })
+                .collect();
+            self.line(&trace, width, self.palette.accent.opacity(glow));
+        }
     }
 }
 
