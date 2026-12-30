@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
 use crate::tools::ToolsView;
+use gpui::AppContext;
 use gpui::Subscription;
 use gpui::{
     Anchor, App, ClipboardItem, Context, Entity, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, actions, div, prelude::FluentBuilder, px,
 };
+use gpui_component::input::InputEvent;
 use gpui_component::{
     Disableable, Icon, IconName, Selectable, Sizable, WindowExt,
     button::{Button, ButtonGroup, ButtonVariants},
@@ -155,11 +157,27 @@ pub struct SettingsScreen {
     /// The card to scroll to when `request` next changes.
     anchor: Option<SharedString>,
     request: u64,
+    search: Entity<InputState>,
     _tools_observe: Subscription,
+    _search_changes: Subscription,
 }
 
 impl SettingsScreen {
-    pub fn new(pages: SettingsPages, tools: Entity<ToolsView>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        pages: SettingsPages,
+        tools: Entity<ToolsView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(crate::localization::tr().search_placeholder.clone())
+        });
+        let changes = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let observe = cx.observe(&tools, |_, _, cx| cx.notify());
         Self {
             pages,
@@ -167,7 +185,9 @@ impl SettingsScreen {
             tab: 0,
             anchor: None,
             request: 0,
+            search,
             _tools_observe: observe,
+            _search_changes: changes,
         }
     }
 
@@ -190,6 +210,21 @@ impl SettingsScreen {
         cx.notify();
     }
 
+    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        self.search.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// Empties the search; false if it was empty already.
+    pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.search.read(cx).value().is_empty() {
+            return false;
+        }
+        self.search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+        true
+    }
+
     pub fn tab(&self) -> usize {
         self.tab
     }
@@ -206,6 +241,7 @@ impl Render for SettingsScreen {
         div().size_full().child(
             Settings::new("pawse-preferences")
                 .sidebar()
+                .search(self.search.clone())
                 .divider_before(first_tool)
                 .pages(tabs)
                 .initial_page(tab)

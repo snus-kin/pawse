@@ -24,7 +24,8 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use gpui_component::{
-    ActiveTheme, StyledExt, h_flex,
+    ActiveTheme, Sizable, StyledExt, h_flex,
+    input::{Input, InputState},
     scroll::ScrollableElement,
     tab::{Tab, TabBar},
     v_flex,
@@ -150,6 +151,56 @@ pub struct SettingGroup {
     separated: bool,
 }
 
+/// Whether every word of `query`, already lower case, is somewhere in `texts`.
+fn matches(query: &str, texts: &[Option<&SharedString>]) -> bool {
+    let haystack = texts
+        .iter()
+        .flatten()
+        .map(|text| text.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ");
+    query.split_whitespace().all(|word| haystack.contains(word))
+}
+
+/// The cards holding settings that match, each headed by where it lives.
+fn search_pages(pages: &[SettingPage], query: &str) -> Vec<SettingGroup> {
+    let mut found = Vec::new();
+    for page in pages {
+        for group in &page.groups {
+            let items: Vec<SettingItem> = group
+                .items
+                .iter()
+                .filter(|item| {
+                    matches(
+                        query,
+                        &[
+                            Some(&page.title),
+                            group.title.as_ref(),
+                            group.description.as_ref(),
+                            Some(&item.label),
+                            item.description.as_ref(),
+                        ],
+                    )
+                })
+                .cloned()
+                .collect();
+            if items.is_empty() {
+                continue;
+            }
+            let title = match &group.title {
+                Some(title) => format!("{} \u{203A} {title}", page.title).into(),
+                None => page.title.clone(),
+            };
+            found.push(SettingGroup {
+                title: Some(title),
+                items,
+                ..group.clone()
+            });
+        }
+    }
+    found
+}
+
 impl SettingGroup {
     pub fn new() -> Self {
         Self::default()
@@ -264,6 +315,7 @@ pub struct Settings {
     on_page_change: Option<PageChangeHandler>,
     sidebar: bool,
     divider: Option<usize>,
+    search: Option<Entity<InputState>>,
 }
 
 type PageChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
@@ -279,6 +331,7 @@ impl Settings {
             on_page_change: None,
             sidebar: false,
             divider: None,
+            search: None,
         }
     }
 
@@ -291,6 +344,13 @@ impl Settings {
     /// Draws a line in the sidebar above the tab at `index`.
     pub fn divider_before(mut self, index: usize) -> Self {
         self.divider = Some(index);
+        self
+    }
+
+    /// A search box above the sidebar; while it has text, the matching
+    /// settings from every tab are shown instead of the open one.
+    pub fn search(mut self, input: Entity<InputState>) -> Self {
+        self.search = Some(input);
         self
     }
 
@@ -389,16 +449,33 @@ impl RenderOnce for Settings {
                 }
             });
 
-        let groups = self
-            .pages
-            .get(active)
-            .map(|page| {
-                page.groups
-                    .iter()
-                    .map(|g| g.render(window, cx))
-                    .collect::<Vec<_>>()
-            })
+        let query = self
+            .search
+            .as_ref()
+            .map(|input| input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
+        let searching = !query.is_empty();
+        let shown = if searching {
+            search_pages(&self.pages, &query)
+        } else {
+            self.pages
+                .get(active)
+                .map(|page| page.groups.clone())
+                .unwrap_or_default()
+        };
+        let mut groups = shown
+            .iter()
+            .map(|g| g.render(window, cx))
+            .collect::<Vec<_>>();
+        if searching && groups.is_empty() {
+            groups.push(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("No settings match")
+                    .into_any_element(),
+            );
+        }
 
         let content = // `vertical_scrollbar` is only implemented for `Div`, so it goes on
                 // this plain (non-stateful) outer container; the inner stateful child
@@ -438,9 +515,16 @@ impl RenderOnce for Settings {
             .gap_1()
             .border_r_1()
             .border_color(cx.theme().border)
+            .children(self.search.as_ref().map(|input| {
+                div()
+                    .flex_shrink_0()
+                    .pb_1()
+                    .child(Input::new(input).small().cleanable(true))
+            }))
             .children(self.pages.iter().enumerate().map(|(i, page)| {
                 let state = state.clone();
                 let on_page_change = self.on_page_change.clone();
+                let search = self.search.clone();
                 div()
                     .id(("settings-side-tab", i))
                     .flex_shrink_0()
@@ -452,12 +536,15 @@ impl RenderOnce for Settings {
                     .rounded_md()
                     .text_sm()
                     .cursor_pointer()
-                    .when(i == active, |tab| {
+                    .when(i == active && !searching, |tab| {
                         tab.bg(cx.theme().group_box).font_semibold()
                     })
                     .hover(|tab| tab.bg(cx.theme().group_box))
                     .child(page.title.clone())
                     .on_click(move |_, window, cx| {
+                        if let Some(input) = &search {
+                            input.update(cx, |input, cx| input.set_value("", window, cx));
+                        }
                         state.update(cx, |s, cx| {
                             s.active = i;
                             s.scroll.set_offset(point(px(0.), px(0.)));
@@ -475,5 +562,32 @@ impl RenderOnce for Settings {
             .child(list)
             .child(content.h_full().min_w(px(0.)))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    #[test]
+    fn a_search_finds_settings_on_any_page() {
+        let item = |label: &str| SettingItem::new(label, SettingField::render(|_, _| div()));
+        let pages = [
+            SettingPage::new("Appearance").group(SettingGroup::new().item(item("Font size"))),
+            SettingPage::new("Scrobbling").group(
+                SettingGroup::new()
+                    .title("Last.fm")
+                    .item(item("Love tracks")),
+            ),
+        ];
+        let titles = |query| {
+            search_pages(&pages, query)
+                .iter()
+                .map(|g| g.title.clone().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles("font"), ["Appearance"]);
+        assert_eq!(titles("love last.fm"), ["Scrobbling \u{203A} Last.fm"]);
+        assert!(titles("nothing").is_empty());
     }
 }
