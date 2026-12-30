@@ -885,14 +885,15 @@ fn album_meta(library: &LibraryService) -> HashMap<i64, AlbumMeta> {
             let artist = album
                 .artist_id
                 .map(|id| (id, SharedString::from(album.credit())));
+            let credited = album
+                .credited()
+                .into_iter()
+                .map(|(id, name)| (id, name.into()))
+                .collect();
             let meta = AlbumMeta {
                 title: album.title.into(),
                 artist,
-                credited: album
-                    .credited()
-                    .into_iter()
-                    .map(|(id, name)| (id, name.into()))
-                    .collect(),
+                credited,
                 artists: album.artists,
             };
             (album.id, meta)

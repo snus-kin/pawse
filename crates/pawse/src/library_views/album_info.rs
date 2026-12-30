@@ -292,6 +292,9 @@ impl Render for AlbumInfo {
             .global::<crate::settings_store::SettingsStore>()
             .music_folders()
             .is_empty();
+        let credit_links = (self.artists.len() > 1).then(|| {
+            super::credit_links::credit_links("al_artist", 0, &self.artists, muted_fg, cx)
+        });
         let export_button = ((self.has_remote && has_folders && !exported) || exporting.is_some())
             .then(|| {
                 let meta = self.export_meta.clone();
@@ -378,8 +381,8 @@ impl Render for AlbumInfo {
                     })
                     .child(title_text),
             )
-            .child(if self.artists.len() > 1 {
-                super::credit_links::credit_links("al_artist", 0, &self.artists, muted_fg, cx)
+            .child(if let Some(links) = credit_links {
+                links
             } else if let Some(aid) = artist_id {
                 h_flex()
                     .child(
