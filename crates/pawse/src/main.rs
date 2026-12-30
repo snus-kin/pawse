@@ -10,10 +10,11 @@ use crate::{
     services::{Services, run_engine_events_bus},
 };
 
-pub mod album_export;
+mod album_export;
 pub mod app_menu;
 pub mod artist_card;
 pub mod artist_photos;
+pub mod artist_split;
 pub mod audio_settings;
 pub mod bit_perfect_info;
 pub mod cache_fill;
