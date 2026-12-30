@@ -2,19 +2,17 @@ use gpui::{
     App, Bounds, ContentMask, Font, Hsla, PathBuilder, Pixels, Rgba, SharedString, TextAlign,
     TextRun, Window, fill, point, px, size,
 };
-use spectrum::meters::{Column, trigger};
+use spectrum::meters::{Column, VU_REFERENCE_DB, trigger};
 use spectrum::{MAX_WINDOW, position};
 
-use super::{BANDS, Feed};
-use crate::settings_store::MeterModule;
+use super::Feed;
+use crate::settings_store::{MeterModule, MeterOptions};
 
 const GAP: f32 = 4.;
 const STEREO_FRAMES: usize = 1_024;
-const SCOPE_SECONDS: f32 = 0.02;
-const METER_FLOOR_DB: f32 = -48.;
 const SPECTRUM_RANGE: (f32, f32) = (-12., -96.);
 const VU_RANGE: (f32, f32) = (-20., 3.);
-const VU_SWEEP: f32 = 0.85;
+const VU_SWEEP: f32 = 0.8;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -56,6 +54,7 @@ fn columns(modules: &[MeterModule], width: f32) -> impl Iterator<Item = (MeterMo
 struct Painter<'a> {
     origin: gpui::Point<Pixels>,
     palette: Palette,
+    options: MeterOptions,
     font: &'a Font,
     window: &'a mut Window,
     cx: &'a mut App,
@@ -64,6 +63,7 @@ struct Painter<'a> {
 pub fn draw(
     feed: &Feed,
     modules: &[MeterModule],
+    options: MeterOptions,
     palette: Palette,
     font: &Font,
     bounds: Bounds<Pixels>,
@@ -75,6 +75,7 @@ pub fn draw(
     let mut painter = Painter {
         origin: bounds.origin,
         palette,
+        options,
         font,
         window,
         cx,
@@ -136,6 +137,7 @@ impl Painter<'_> {
         let Painter {
             origin,
             palette,
+            options,
             font,
             window,
             cx,
@@ -144,6 +146,7 @@ impl Painter<'_> {
             paint(&mut Painter {
                 origin: *origin,
                 palette: *palette,
+                options: *options,
                 font,
                 window,
                 cx,
@@ -205,30 +208,36 @@ impl Painter<'_> {
 
     fn waveform(&mut self, feed: &Feed, a: Area) {
         let mid = a.y + a.h / 2.;
-        let step = 1.5;
+        let step = f32::from(self.options.waveform_zoom.max(1)) / 2.;
         let count = (a.w / step) as usize;
         for (i, column) in feed.meters.columns().rev().take(count).enumerate() {
             let x = a.x + a.w - (i + 1) as f32 * step;
             let top = mid - column.max.clamp(-1., 1.) * a.h / 2.;
             let bottom = mid - column.min.clamp(-1., 1.) * a.h / 2.;
-            self.rect(x, top, step, (bottom - top).max(1.), band_color(column));
+            let color = if self.options.waveform_bands {
+                band_color(column)
+            } else {
+                self.palette.accent
+            };
+            self.rect(x, top, step, (bottom - top).max(1.), color);
         }
     }
 
     fn spectrogram(&mut self, feed: &Feed, a: Area) {
-        const CELL: f32 = 2.;
         const STEPS: u8 = 12;
-        let row = a.h / BANDS as f32;
-        let count = (a.w / CELL) as usize + 1;
+        let cell = f32::from(self.options.spectrogram_column.max(1));
+        let bands = feed.buckets;
+        let row = a.h / bands as f32;
+        let count = (a.w / cell) as usize + 1;
         for (i, column) in feed.spectrogram.iter().rev().take(count).enumerate() {
-            let x = a.x + a.w - (i + 1) as f32 * CELL;
+            let x = a.x + a.w - (i + 1) as f32 * cell;
             let shade = |band: usize| (u16::from(column[band]) * u16::from(STEPS) / 255) as u8;
             // One quad for each run of equal shade, not one for each cell.
             let mut from = 0;
-            while from < BANDS {
+            while from < column.len() {
                 let level = shade(from);
                 let mut to = from + 1;
-                while to < BANDS && shade(to) == level {
+                while to < column.len() && shade(to) == level {
                     to += 1;
                 }
                 if level > 0 {
@@ -238,7 +247,7 @@ impl Painter<'_> {
                     self.rect(
                         x,
                         a.y + a.h - to as f32 * row,
-                        CELL,
+                        cell,
                         (to - from) as f32 * row,
                         color.opacity((t * 1.3).min(1.)),
                     );
@@ -270,8 +279,10 @@ impl Painter<'_> {
         let shade = self.palette.accent.opacity(0.28);
         self.path(PathBuilder::fill(), &outline, shade, true);
         self.line(&outline[..curve], 1.4, self.palette.accent);
-        let peaks = trace(feed.analyzer.peaks());
-        self.line(&peaks, 0.9, self.palette.fg.opacity(0.36));
+        if self.options.spectrum_peaks {
+            let peaks = trace(feed.analyzer.peaks());
+            self.line(&peaks, 0.9, self.palette.fg.opacity(0.36));
+        }
     }
 
     fn stereometer(&mut self, feed: &Feed, a: Area) {
@@ -289,7 +300,11 @@ impl Painter<'_> {
             let (side, up) = ((r - l) / 2., (l + r) / 2.);
             let length = side.hypot(up);
             if length > 1e-4 {
-                let gain = radius * length.min(1.).sqrt() / length;
+                let gain = if self.options.stereo_linear {
+                    radius
+                } else {
+                    radius * length.min(1.).sqrt() / length
+                };
                 self.rect(
                     cx + side * gain - 0.75,
                     cy - up * gain - 0.75,
@@ -311,7 +326,8 @@ impl Painter<'_> {
         let bar = (a.w * 0.12).clamp(3., 10.);
         for (i, db) in feed.meters.peak_db().into_iter().enumerate() {
             let x = a.x + 6. + i as f32 * (bar + 2.);
-            let level = (1. - db / METER_FLOOR_DB).clamp(0., 1.);
+            let floor = f32::from(self.options.loudness_floor_db).min(-1.);
+            let level = (1. - db / floor).clamp(0., 1.);
             let h = (a.h - 8.) * level;
             let color = if db > -1. {
                 gpui::red()
@@ -344,39 +360,66 @@ impl Painter<'_> {
     }
 
     fn vu(&mut self, feed: &Feed, a: Area) {
+        // The meters read against -18 dBFS; move that to the chosen reference.
+        let offset = VU_REFERENCE_DB - f32::from(self.options.vu_reference_db);
         let dial = a.w / 2.;
+        let labelled = dial >= 110. && a.h >= 90.;
         for (i, (level, name)) in feed.meters.vu().into_iter().zip(["L", "R"]).enumerate() {
+            let level = level + offset;
             let cx = a.x + dial * (i as f32 + 0.5);
-            let cy = a.y + a.h - 14.;
-            let radius = (a.h - 30.).min(dial * 0.62).max(4.);
-            let angle = |vu: f32| {
-                let t = ((vu - VU_RANGE.0) / (VU_RANGE.1 - VU_RANGE.0)).clamp(0., 1.);
-                (t * 2. - 1.) * VU_SWEEP
-            };
+            let cy = a.y + a.h - 18.;
+            // Fit the whole arc and its labels inside this channel's half.
+            let margin = if labelled { 16. } else { 6. };
+            let radius = ((dial / 2. - margin) / VU_SWEEP.sin())
+                .min(a.h - 18. - margin - 4.)
+                .max(4.);
             let at = |vu: f32, r: f32| {
-                let (sin, cos) = angle(vu).sin_cos();
+                let (sin, cos) = vu_angle(vu).sin_cos();
                 (cx + sin * r, cy - cos * r)
             };
-            for mark in [-20., -10., -7., -5., -3., 0., 3.] {
+            let arc = |from: f32, to: f32| -> Vec<(f32, f32)> {
+                (0..=24)
+                    .map(|step| at(vu_at(from + (to - from) * step as f32 / 24.), radius))
+                    .collect()
+            };
+            let zero = vu_position(0.);
+            self.line(&arc(0., zero), 1.5, self.palette.fg.opacity(0.45));
+            self.line(&arc(zero, 1.), 3.5, gpui::red());
+            for (mark, label) in [
+                (-20., Some("20")),
+                (-10., Some("10")),
+                (-7., None),
+                (-5., Some("5")),
+                (-3., None),
+                (0., Some("0")),
+                (3., Some("+3")),
+            ] {
                 let color = if mark >= 0. {
                     gpui::red()
                 } else {
                     self.palette.muted
                 };
-                self.line(&[at(mark, radius), at(mark, radius + 5.)], 1., color);
+                self.line(&[at(mark, radius), at(mark, radius + 4.)], 1., color);
+                if let Some(label) = label.filter(|_| labelled) {
+                    let (x, y) = at(mark, radius + 11.);
+                    self.text(label, x, y, 8., color);
+                }
             }
-            self.line(
-                &[(cx, cy), at(level, radius + 2.)],
-                1.5,
-                self.palette.accent,
-            );
+            let needle = if level > VU_RANGE.1 {
+                gpui::red()
+            } else {
+                self.palette.accent
+            };
+            self.line(&[(cx, cy), at(level, radius - 2.)], 1.5, needle);
+            self.rect(cx - 3., cy - 3., 6., 6., self.palette.fg.opacity(0.6));
             self.text(name, cx, a.y + a.h - 7., 9., self.palette.muted);
         }
-        self.text("VU", a.x + dial, a.y + 8., 9., self.palette.muted);
+        self.text("VU", a.x + dial, a.y + a.h - 7., 9., self.palette.muted);
     }
 
     fn oscilloscope(&mut self, feed: &Feed, a: Area) {
-        let span = ((feed.rate as f32 * SCOPE_SECONDS) as usize).clamp(2, MAX_WINDOW / 4);
+        let span = ((feed.rate as f32 * f32::from(self.options.scope_ms) / 1_000.) as usize)
+            .clamp(2, MAX_WINDOW / 4);
         let from = MAX_WINDOW - span * 3;
         let mono: Vec<f32> = feed.left[from..]
             .iter()
@@ -396,6 +439,24 @@ impl Painter<'_> {
             .collect();
         self.line(&trace, 1.2, self.palette.accent);
     }
+}
+
+/// Where a reading sits on the dial, 0 to 1. A real VU dial is linear in
+/// voltage, which spreads out the top of the range.
+fn vu_position(vu: f32) -> f32 {
+    let volts = |db: f32| 10f32.powf(db / 20.);
+    ((volts(vu) - volts(VU_RANGE.0)) / (volts(VU_RANGE.1) - volts(VU_RANGE.0))).clamp(0., 1.)
+}
+
+/// The reading at a position on the dial.
+fn vu_at(position: f32) -> f32 {
+    let volts = |db: f32| 10f32.powf(db / 20.);
+    20. * (volts(VU_RANGE.0) + position * (volts(VU_RANGE.1) - volts(VU_RANGE.0))).log10()
+}
+
+/// The needle's angle from upright, in radians.
+fn vu_angle(vu: f32) -> f32 {
+    (vu_position(vu) * 2. - 1.) * VU_SWEEP
 }
 
 #[cfg(test)]

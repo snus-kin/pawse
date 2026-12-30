@@ -10,12 +10,13 @@ scope trigger (`spectrum::meters`), the tap (`audio_output`).
 
 - `mod.rs` — frame loop, tap hand-over, the feed (analyzer, meters, spectrogram history), `BAR`.
 - `paint.rs` — one painter per module and their width shares.
-- `settings.rs` — Modules, Tilt, Smoothing, Frame rate.
+- `settings.rs` — Modules, a description and options per module, Frame rate.
 
 ## Behaviour
 
-- Modules are switched and reordered in settings; `meter_modules` holds the shown ones, left to
-  right. With none shown there is no bar and the loop does not run.
+- Modules are switched and reordered in settings; `meter_order` holds all of them left to right
+  and `meter_hidden` the ones switched off, so a module keeps its place. Per-module options are
+  `meter_options`. With none shown there is no bar and the loop does not run.
 - The loop ticks on `frame_grid` while anything moves and polls every 250 ms once the tap has
   nothing new and every meter has fallen quiet. It stops metering when nothing was painted for
   a second.

@@ -10,7 +10,7 @@ use ui_components::settings::{SettingField, SettingGroup, SettingItem};
 use ui_resources::i18n::spectrum_strings;
 
 use crate::settings_store::{
-    MeterModule, SettingsStore, SpectrumFrameRate, SpectrumSmoothing, SpectrumTilt,
+    MeterModule, MeterOptions, SettingsStore, SpectrumFrameRate, SpectrumSmoothing, SpectrumTilt,
     notify_save_error,
 };
 
@@ -25,10 +25,10 @@ const FRAME_RATES: [SpectrumFrameRate; 3] = [
     SpectrumFrameRate::Efficient,
 ];
 const SMOOTHINGS: [SpectrumSmoothing; 4] = [
-    SpectrumSmoothing::Auto,
     SpectrumSmoothing::Third,
     SpectrumSmoothing::Sixth,
     SpectrumSmoothing::Twelfth,
+    SpectrumSmoothing::Auto,
 ];
 
 fn module_label(module: MeterModule) -> &'static str {
@@ -43,13 +43,13 @@ fn module_label(module: MeterModule) -> &'static str {
     }
 }
 
-/// A row for each module: the shown ones in bar order, then the rest.
+/// A row for each module, in bar order.
 fn module_list(cx: &App) -> Div {
-    let shown = cx.global::<SettingsStore>().meter_modules();
-    let hidden = MeterModule::ALL.into_iter().filter(|m| !shown.contains(m));
+    let store = cx.global::<SettingsStore>();
+    let (order, shown) = (store.meter_order(), store.meter_modules());
     let mut list = v_flex().gap_1();
-    for (at, module) in shown.iter().copied().chain(hidden).enumerate() {
-        let on = at < shown.len();
+    for (at, module) in order.iter().copied().enumerate() {
+        let on = shown.contains(&module);
         let ix = module as usize;
         let arrow = |id: &'static str, label: &'static str, left: bool, enabled: bool| {
             Button::new((id, ix))
@@ -70,12 +70,12 @@ fn module_list(cx: &App) -> Div {
                 .items_center()
                 .justify_end()
                 .child(div().text_sm().child(module_label(module)))
-                .child(arrow("meter-left", "\u{2191}", true, on && at > 0))
+                .child(arrow("meter-left", "\u{2191}", true, at > 0))
                 .child(arrow(
                     "meter-right",
                     "\u{2193}",
                     false,
-                    on && at + 1 < shown.len(),
+                    at + 1 < order.len(),
                 ))
                 .child(
                     Switch::new(("meter-on", ix))
@@ -102,7 +102,7 @@ fn tilt_label(tilt: SpectrumTilt) -> SharedString {
 
 fn smoothing_label(smoothing: SpectrumSmoothing) -> SharedString {
     match smoothing {
-        SpectrumSmoothing::Auto => spectrum_strings().smoothing_auto.clone(),
+        SpectrumSmoothing::Auto => SharedString::new_static("1/24"),
         SpectrumSmoothing::Third => SharedString::new_static("1/3"),
         SpectrumSmoothing::Sixth => SharedString::new_static("1/6"),
         SpectrumSmoothing::Twelfth => SharedString::new_static("1/12"),
@@ -142,47 +142,179 @@ fn choice<T: Copy + PartialEq + 'static>(
     })
 }
 
+/// One labelled set of choices for a module's option.
+fn option<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    label: &'static str,
+    choices: &'static [(T, &'static str)],
+    current: T,
+    set: fn(&mut MeterOptions, T),
+) -> Div {
+    let mut group = ButtonGroup::new(id).small();
+    for (ix, &(value, name)) in choices.iter().enumerate() {
+        group = group.child(Button::new((id, ix)).label(name).selected(value == current));
+    }
+    let group = group.on_click(move |clicks: &Vec<usize>, _, cx| {
+        let Some(&(value, _)) = clicks.first().and_then(|&ix| choices.get(ix)) else {
+            return;
+        };
+        let store = cx.global_mut::<SettingsStore>();
+        let mut options = store.meter_options();
+        set(&mut options, value);
+        if let Err(e) = store.set_meter_options(options) {
+            notify_save_error(cx, e);
+        }
+    });
+    labelled(label, group)
+}
+
+fn labelled(label: impl Into<SharedString>, control: ButtonGroup) -> Div {
+    h_flex()
+        .gap_2()
+        .items_center()
+        .justify_end()
+        .child(div().text_xs().child(label.into()))
+        .child(control)
+}
+
+fn module_options(module: MeterModule, cx: &App) -> Div {
+    let store = cx.global::<SettingsStore>();
+    let o = store.meter_options();
+    let column = v_flex().gap_1().items_end();
+    match module {
+        MeterModule::Waveform => column
+            .child(option(
+                "waveform-colour",
+                "Colour",
+                &[(true, "Frequency"), (false, "Theme")],
+                o.waveform_bands,
+                |o, v| o.waveform_bands = v,
+            ))
+            .child(option(
+                "waveform-zoom",
+                "Zoom",
+                &[(2, "1x"), (3, "1.5x"), (6, "3x")],
+                o.waveform_zoom,
+                |o, v| o.waveform_zoom = v,
+            )),
+        MeterModule::Spectrogram => column
+            .child(option(
+                "spectrogram-buckets",
+                "Buckets",
+                &[(64, "64"), (128, "128"), (192, "192")],
+                o.spectrogram_buckets,
+                |o, v| o.spectrogram_buckets = v,
+            ))
+            .child(option(
+                "spectrogram-column",
+                "Column width",
+                &[(1, "1 px"), (2, "2 px"), (4, "4 px")],
+                o.spectrogram_column,
+                |o, v| o.spectrogram_column = v,
+            )),
+        MeterModule::Spectrum => column
+            .child(labelled(
+                "Bucket (octaves)",
+                choice(
+                    "spectrum-smoothing",
+                    &SMOOTHINGS,
+                    store.spectrum_smoothing(),
+                    smoothing_label,
+                    SettingsStore::set_spectrum_smoothing,
+                ),
+            ))
+            .child(labelled(
+                spectrum_strings().tilt.clone(),
+                choice(
+                    "spectrum-tilt",
+                    &TILTS,
+                    store.spectrum_tilt(),
+                    tilt_label,
+                    SettingsStore::set_spectrum_tilt,
+                ),
+            ))
+            .child(option(
+                "spectrum-peaks",
+                "Peak line",
+                &[(true, "On"), (false, "Off")],
+                o.spectrum_peaks,
+                |o, v| o.spectrum_peaks = v,
+            )),
+        MeterModule::Stereometer => column.child(option(
+            "stereo-scale",
+            "Scale",
+            &[(false, "Boosted"), (true, "Linear")],
+            o.stereo_linear,
+            |o, v| o.stereo_linear = v,
+        )),
+        MeterModule::Loudness => column.child(option(
+            "loudness-floor",
+            "Bar floor",
+            &[(-24, "-24 dB"), (-48, "-48 dB"), (-72, "-72 dB")],
+            o.loudness_floor_db,
+            |o, v| o.loudness_floor_db = v,
+        )),
+        MeterModule::Vu => column.child(option(
+            "vu-reference",
+            "0 VU at",
+            &[(-18, "-18 dBFS"), (-14, "-14"), (-9, "-9"), (-6, "-6")],
+            o.vu_reference_db,
+            |o, v| o.vu_reference_db = v,
+        )),
+        MeterModule::Oscilloscope => column.child(option(
+            "scope-window",
+            "Window",
+            &[(10, "10 ms"), (20, "20 ms"), (40, "40 ms")],
+            o.scope_ms,
+            |o, v| o.scope_ms = v,
+        )),
+    }
+}
+
+fn module_about(module: MeterModule) -> &'static str {
+    match module {
+        MeterModule::Waveform => {
+            "The signal's shape scrolling past. Colour shows lows red, mids green, highs blue."
+        }
+        MeterModule::Spectrogram => "Frequency over time: low at the bottom, brighter is louder.",
+        MeterModule::Spectrum => {
+            "How loud each frequency is right now, bass on the left. The thin line holds peaks."
+        }
+        MeterModule::Stereometer => {
+            "Stereo width: mono draws a vertical line. The marker below shows phase correlation."
+        }
+        MeterModule::Loudness => {
+            "Peak bars for left and right, with momentary (M) and short-term (S) LUFS."
+        }
+        MeterModule::Vu => {
+            "Needles showing average level, slower than peaks, like an analogue desk."
+        }
+        MeterModule::Oscilloscope => {
+            "A close-up of the waveform, triggered so that steady tones stand still."
+        }
+    }
+}
+
 pub fn settings_group() -> SettingGroup {
     let s = spectrum_strings();
-    SettingGroup::new()
+    let group = SettingGroup::new()
         .title(s.title.clone())
         .description(s.about.clone())
         .item(SettingItem::new(
             s.modules.clone(),
             SettingField::render(|_window, cx: &mut App| module_list(cx)),
-        ))
-        .item(
-            SettingItem::new(
-                s.tilt.clone(),
-                SettingField::render(|_window, cx: &mut App| {
-                    let current = cx.global::<SettingsStore>().spectrum_tilt();
-                    h_flex().items_center().justify_end().child(choice(
-                        "spectrum-tilt",
-                        &TILTS,
-                        current,
-                        tilt_label,
-                        SettingsStore::set_spectrum_tilt,
-                    ))
-                }),
+        ));
+    MeterModule::ALL
+        .into_iter()
+        .fold(group, |group, module| {
+            group.item(
+                SettingItem::new(
+                    module_label(module),
+                    SettingField::render(move |_window, cx: &mut App| module_options(module, cx)),
+                )
+                .description(module_about(module)),
             )
-            .description(s.tilt_desc.clone()),
-        )
-        .item(
-            SettingItem::new(
-                s.smoothing.clone(),
-                SettingField::render(|_window, cx: &mut App| {
-                    let current = cx.global::<SettingsStore>().spectrum_smoothing();
-                    h_flex().items_center().justify_end().child(choice(
-                        "spectrum-smoothing",
-                        &SMOOTHINGS,
-                        current,
-                        smoothing_label,
-                        SettingsStore::set_spectrum_smoothing,
-                    ))
-                }),
-            )
-            .description(s.smoothing_desc.clone()),
-        )
+        })
         .item(
             SettingItem::new(
                 s.frame_rate.clone(),

@@ -279,8 +279,46 @@ impl MeterModule {
     ];
 }
 
-fn default_meter_modules() -> Vec<MeterModule> {
-    MeterModule::ALL[..5].to_vec()
+fn default_meter_order() -> Vec<MeterModule> {
+    MeterModule::ALL.to_vec()
+}
+
+fn default_meter_hidden() -> Vec<MeterModule> {
+    vec![MeterModule::Vu, MeterModule::Oscilloscope]
+}
+
+/// What each meter module can be told to do differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeterOptions {
+    pub waveform_bands: bool,
+    /// Half pixels per slice of history.
+    pub waveform_zoom: u8,
+    pub spectrogram_buckets: u16,
+    /// Pixels per column.
+    pub spectrogram_column: u8,
+    pub spectrum_peaks: bool,
+    pub stereo_linear: bool,
+    pub loudness_floor_db: i8,
+    /// The sine peak, in dBFS, that reads 0 VU.
+    pub vu_reference_db: i8,
+    pub scope_ms: u8,
+}
+
+impl Default for MeterOptions {
+    fn default() -> Self {
+        Self {
+            waveform_bands: true,
+            waveform_zoom: 3,
+            spectrogram_buckets: 128,
+            spectrogram_column: 2,
+            spectrum_peaks: true,
+            stereo_linear: false,
+            loudness_floor_db: -48,
+            vu_reference_db: -9,
+            scope_ms: 20,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -325,8 +363,9 @@ impl SpectrumSmoothing {
     pub fn octaves(self) -> f32 {
         match self {
             SpectrumSmoothing::Third => 1.0 / 3.0,
-            SpectrumSmoothing::Auto | SpectrumSmoothing::Sixth => 1.0 / 6.0,
+            SpectrumSmoothing::Sixth => 1.0 / 6.0,
             SpectrumSmoothing::Twelfth => 1.0 / 12.0,
+            SpectrumSmoothing::Auto => 1.0 / 24.0,
         }
     }
 }
@@ -641,8 +680,12 @@ pub struct UserSettings {
     pub full_screen_mode: FullScreenMode,
     #[serde(default)]
     pub spectrum_visible: bool,
-    #[serde(default = "default_meter_modules")]
-    pub meter_modules: Vec<MeterModule>,
+    #[serde(default = "default_meter_order")]
+    pub meter_order: Vec<MeterModule>,
+    #[serde(default = "default_meter_hidden")]
+    pub meter_hidden: Vec<MeterModule>,
+    #[serde(default)]
+    pub meter_options: MeterOptions,
     #[serde(default)]
     pub spectrum_tilt: SpectrumTilt,
     #[serde(default)]
@@ -809,7 +852,9 @@ impl Default for UserSettings {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::default(),
             spectrum_visible: false,
-            meter_modules: default_meter_modules(),
+            meter_order: default_meter_order(),
+            meter_hidden: default_meter_hidden(),
+            meter_options: MeterOptions::default(),
             spectrum_tilt: SpectrumTilt::default(),
             spectrum_smoothing: SpectrumSmoothing::default(),
             spectrum_frame_rate: SpectrumFrameRate::default(),
@@ -1858,36 +1903,59 @@ impl SettingsStore {
         self.save()
     }
 
-    pub fn meter_modules(&self) -> &[MeterModule] {
-        &self.settings.meter_modules
+    /// Every module, left to right, whether it is shown or not.
+    pub fn meter_order(&self) -> Vec<MeterModule> {
+        let mut order = Vec::with_capacity(MeterModule::ALL.len());
+        for &module in self.settings.meter_order.iter().chain(&MeterModule::ALL) {
+            if !order.contains(&module) {
+                order.push(module);
+            }
+        }
+        order
     }
 
-    /// Shows or hides one module. One that is switched on joins the end of the bar.
+    /// The shown modules, left to right.
+    pub fn meter_modules(&self) -> Vec<MeterModule> {
+        let mut shown = self.meter_order();
+        shown.retain(|m| !self.settings.meter_hidden.contains(m));
+        shown
+    }
+
+    /// Shows or hides one module, which keeps its place in the order.
     pub fn toggle_meter_module(&mut self, module: MeterModule) -> anyhow::Result<()> {
-        let shown = &mut self.settings.meter_modules;
-        match shown.iter().position(|&m| m == module) {
-            Some(at) => {
-                shown.remove(at);
-            }
-            None => shown.push(module),
+        let hidden = &mut self.settings.meter_hidden;
+        if hidden.contains(&module) {
+            hidden.retain(|&m| m != module);
+        } else {
+            hidden.push(module);
         }
         self.save()
     }
 
-    /// Swaps a shown module with its neighbour to the left or the right.
+    /// Swaps a module with its neighbour to the left or the right.
     pub fn move_meter_module(&mut self, module: MeterModule, left: bool) -> anyhow::Result<()> {
-        let shown = &mut self.settings.meter_modules;
-        let Some(at) = shown.iter().position(|&m| m == module) else {
+        let mut order = self.meter_order();
+        let Some(at) = order.iter().position(|&m| m == module) else {
             return Ok(());
         };
         let other = if left {
             at.checked_sub(1)
         } else {
-            Some(at + 1).filter(|&i| i < shown.len())
+            Some(at + 1).filter(|&i| i < order.len())
         };
         if let Some(other) = other {
-            shown.swap(at, other);
+            order.swap(at, other);
         }
+        self.settings.meter_order = order;
+        self.save()
+    }
+
+    pub fn meter_options(&self) -> MeterOptions {
+        self.settings.meter_options
+    }
+
+    pub fn set_meter_options(&mut self, options: MeterOptions) -> anyhow::Result<()> {
+        self.settings.meter_options = options;
         self.save()
     }
 
@@ -2513,7 +2581,7 @@ mod tests {
             &path,
             r#"{
                 "music_folders": ["/music"],
-                "meter_modules": ["no_such_module"],
+                "meter_order": ["no_such_module"],
                 "volume": "loud",
                 "lyrics_italic": true,
                 "a_key_from_the_future": 1
@@ -2524,7 +2592,7 @@ mod tests {
         let store = SettingsStore::load_from(path.clone());
         assert_eq!(store.music_folders(), &[PathBuf::from("/music")]);
         assert!(store.lyrics_italic());
-        assert_eq!(store.meter_modules(), default_meter_modules());
+        assert_eq!(store.meter_order(), default_meter_order());
         assert_eq!(store.settings.volume, UserSettings::default().volume);
 
         cleanup(&path);
@@ -2551,22 +2619,22 @@ mod tests {
     }
 
     #[test]
-    fn meter_modules_keep_the_chosen_order_and_can_all_be_off() {
-        use MeterModule::{Loudness, Vu, Waveform};
+    fn meter_modules_keep_their_place_when_switched_off_and_on() {
+        use MeterModule::{Spectrogram, Vu, Waveform};
         let path = tmp_settings_path();
         let mut store = SettingsStore::load_from(path.clone());
-        for module in default_meter_modules() {
-            store.toggle_meter_module(module).unwrap();
+        let before = store.meter_modules();
+        store.toggle_meter_module(Spectrogram).unwrap();
+        assert!(!store.meter_modules().contains(&Spectrogram));
+        store.toggle_meter_module(Spectrogram).unwrap();
+        assert_eq!(store.meter_modules(), before);
+
+        store.toggle_meter_module(Vu).unwrap();
+        for _ in 0..MeterModule::ALL.len() {
+            store.move_meter_module(Vu, true).unwrap();
         }
-        assert!(store.meter_modules().is_empty());
-        for module in [Waveform, Loudness, Vu] {
-            store.toggle_meter_module(module).unwrap();
-        }
-        store.move_meter_module(Vu, true).unwrap();
-        store.move_meter_module(Waveform, true).unwrap();
-        assert_eq!(store.meter_modules(), [Waveform, Vu, Loudness]);
         let loaded = SettingsStore::load_from(path.clone());
-        assert_eq!(loaded.meter_modules(), [Waveform, Vu, Loudness]);
+        assert_eq!(loaded.meter_modules()[..2], [Vu, Waveform]);
         cleanup(&path);
     }
 
@@ -2760,7 +2828,12 @@ mod tests {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::System,
             spectrum_visible: true,
-            meter_modules: vec![MeterModule::Vu, MeterModule::Oscilloscope],
+            meter_order: vec![MeterModule::Vu, MeterModule::Oscilloscope],
+            meter_hidden: vec![MeterModule::Spectrum],
+            meter_options: MeterOptions {
+                spectrogram_buckets: 192,
+                ..MeterOptions::default()
+            },
             spectrum_tilt: SpectrumTilt::Gentle,
             spectrum_smoothing: SpectrumSmoothing::Twelfth,
             spectrum_frame_rate: SpectrumFrameRate::Efficient,
