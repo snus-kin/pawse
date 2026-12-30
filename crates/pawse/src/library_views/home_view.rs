@@ -2,12 +2,12 @@
 //! ordered by the person.
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Anchor, App, AppContext, Context, Div, ElementId, EventEmitter, InteractiveElement,
-    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, div, prelude::FluentBuilder, px,
+    Anchor, Animation, AnimationExt, App, AppContext, Context, Div, ElementId, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, div, ease_in_out, prelude::FluentBuilder, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::ContextMenuExt;
@@ -29,8 +29,12 @@ use crate::settings_store::{HomeSection, SettingsStore, notify_save_error};
 const TILE: f32 = 160.;
 const GAP: f32 = 16.;
 const PAD: f32 = 24.;
-/// The most tiles a row ever shows.
+/// The most tiles a closed row holds, and an opened one.
 const ROW: usize = 12;
+const MORE: usize = 60;
+/// A cover with its two lines of text.
+const TILE_HEIGHT: f32 = TILE + 48.;
+const GROW: Duration = Duration::from_millis(320);
 /// How long since a play before an album is worth rediscovering.
 const FORGOTTEN_SECS: i64 = 60 * 24 * 60 * 60;
 
@@ -41,7 +45,13 @@ fn now() -> i64 {
 }
 
 /// Which albums, by position in `history`, a row shows.
-fn pick(section: HomeSection, history: &[Activity], now: i64, seed: u64) -> Vec<usize> {
+fn pick(
+    section: HomeSection,
+    history: &[Activity],
+    now: i64,
+    seed: u64,
+    limit: usize,
+) -> Vec<usize> {
     let mut picked: Vec<usize> = (0..history.len())
         .filter(|&i| {
             let a = history[i];
@@ -65,12 +75,12 @@ fn pick(section: HomeSection, history: &[Activity], now: i64, seed: u64) -> Vec<
         HomeSection::Rediscover => {
             // A changing handful of the old favourites.
             newest(|a| a.plays, &mut picked);
-            picked.truncate(ROW * 4);
+            picked.truncate(limit.max(ROW * 4));
             picked.shuffle(&mut StdRng::seed_from_u64(seed));
         }
         _ => picked.shuffle(&mut StdRng::seed_from_u64(seed)),
     }
-    picked.truncate(ROW);
+    picked.truncate(limit);
     picked
 }
 
@@ -92,6 +102,8 @@ pub(super) struct HomeView {
     history: Vec<Activity>,
     artists: Vec<ArtistSummary>,
     seed: u64,
+    /// Rows opened out: whether each still is, and a count that restarts its animation.
+    opened: HashMap<HomeSection, (bool, u64)>,
     task: Option<Task<()>>,
     _subscriptions: [Subscription; 2],
 }
@@ -118,6 +130,7 @@ impl HomeView {
             history: Vec::new(),
             artists: Vec::new(),
             seed: now() as u64,
+            opened: HashMap::new(),
             task: None,
             _subscriptions: subscriptions,
         };
@@ -144,6 +157,110 @@ impl HomeView {
             })
             .ok();
         }));
+    }
+
+    fn toggle(&mut self, section: HomeSection, cx: &mut Context<Self>) {
+        let (open, turn) = self.opened.get(&section).copied().unwrap_or((false, 0));
+        let next = (!open, turn + 1);
+        self.opened.insert(section, next);
+        if open {
+            // Forget the hidden tiles once they have slid away.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(GROW).await;
+                this.update(cx, |this, cx| {
+                    if this.opened.get(&section) == Some(&next) {
+                        this.opened.remove(&section);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// One row of suggestions, which its heading opens out into a grid.
+    fn section(&self, section: HomeSection, fit: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let state = self.opened.get(&section).copied();
+        let limit = if state.is_some() { MORE } else { fit };
+        let (tiles, total): (Vec<gpui::AnyElement>, usize) =
+            if section == HomeSection::RandomArtists {
+                let mut order: Vec<usize> = (0..self.artists.len()).collect();
+                order.shuffle(&mut StdRng::seed_from_u64(self.seed));
+                let total = order.len();
+                let tiles = order
+                    .into_iter()
+                    .take(limit)
+                    .map(|ix| self.artist_tile(ix, cx).into_any_element())
+                    .collect();
+                (tiles, total)
+            } else {
+                let mut picked = pick(section, &self.history, now(), self.seed, MORE);
+                let total = picked.len();
+                picked.truncate(limit);
+                let tiles = picked
+                    .into_iter()
+                    .map(|ix| self.album_tile(section, ix, cx).into_any_element())
+                    .collect();
+                (tiles, total)
+            };
+        if tiles.is_empty() {
+            return None;
+        }
+
+        let open = state.is_some_and(|(open, _)| open);
+        let can_open = total > fit;
+        let muted = cx.theme().muted_foreground;
+        let heading = h_flex()
+            .id(("home-heading", section as usize))
+            .gap_3()
+            .items_end()
+            .child(div().text_lg().child(title(section)))
+            .when(can_open, |heading| {
+                heading
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle(section, cx)))
+                    .child(div().text_sm().text_color(muted).child(if open {
+                        "Show less \u{25B4}"
+                    } else {
+                        "Show more \u{25BE}"
+                    }))
+            });
+
+        let grid = h_flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(GAP))
+            .overflow_hidden()
+            .children(tiles);
+        let grid = match state {
+            None => grid.max_h(px(TILE_HEIGHT)).into_any_element(),
+            Some((open, turn)) => {
+                let rows = limit.min(total).div_ceil(fit) as f32;
+                let full = rows * TILE_HEIGHT + (rows - 1.) * GAP;
+                let length = if cx.reduce_motion() {
+                    Duration::from_millis(1)
+                } else {
+                    GROW
+                };
+                grid.with_animation(
+                    ElementId::NamedInteger(title(section).into(), turn),
+                    Animation::new(length).with_easing(ease_in_out),
+                    move |grid, delta| {
+                        let shown = if open { delta } else { 1. - delta };
+                        // Once fully open, leave the height to the content.
+                        if open && delta >= 1. {
+                            grid
+                        } else {
+                            grid.max_h(px(TILE_HEIGHT + (full - TILE_HEIGHT) * shown))
+                        }
+                    },
+                )
+                .into_any_element()
+            }
+        };
+        Some(v_flex().gap_2().child(heading).child(grid))
     }
 
     fn album_tile(
@@ -213,6 +330,7 @@ impl HomeView {
         let (muted, muted_fg) = (theme.muted, theme.muted_foreground);
         v_flex()
             .w(px(TILE))
+            .h(px(TILE_HEIGHT))
             .flex_shrink_0()
             .gap_1()
             .cursor_pointer()
@@ -289,7 +407,10 @@ impl Render for HomeView {
             .filter(|&s| store.home_shows(s))
             .collect();
         let cache = cx.global::<Services>().cover_art_cache.clone();
-        cache.borrow_mut().fit_large_capacity(fit * shown.len(), cx);
+        let opened = self.opened.len() * MORE;
+        cache
+            .borrow_mut()
+            .fit_large_capacity(fit * shown.len() + opened, cx);
 
         let head = h_flex()
             .justify_end()
@@ -318,34 +439,27 @@ impl Render for HomeView {
                     .content(|_, _, cx| customise(cx)),
             );
 
-        let mut page = v_flex().p(px(PAD)).gap_4().child(head);
+        // The page keeps its own height, so that it scrolls and isn't squeezed.
+        let mut page = v_flex()
+            .flex_shrink_0()
+            .p(px(PAD))
+            .pb(px(PAD * 4.))
+            .gap_4()
+            .child(head);
         for section in shown {
-            let tiles: Vec<gpui::AnyElement> = if section == HomeSection::RandomArtists {
-                let mut order: Vec<usize> = (0..self.artists.len()).collect();
-                order.shuffle(&mut StdRng::seed_from_u64(self.seed));
-                order
-                    .into_iter()
-                    .take(fit)
-                    .map(|ix| self.artist_tile(ix, cx).into_any_element())
-                    .collect()
-            } else {
-                pick(section, &self.history, now(), self.seed)
-                    .into_iter()
-                    .take(fit)
-                    .map(|ix| self.album_tile(section, ix, cx).into_any_element())
-                    .collect()
-            };
             // A row with nothing to say is left out.
-            page = page.when(!tiles.is_empty(), |page| {
-                page.child(
-                    v_flex()
-                        .gap_2()
-                        .child(div().text_lg().child(title(section)))
-                        .child(h_flex().gap(px(GAP)).items_start().children(tiles)),
-                )
-            });
+            if let Some(row) = self.section(section, fit, cx) {
+                page = page.child(row);
+            }
         }
-        div().id("home").size_full().overflow_y_scroll().child(page)
+        v_flex().size_full().min_h_0().child(
+            div()
+                .id("home")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(page),
+        )
     }
 }
 
@@ -362,7 +476,7 @@ mod tests {
         };
         let now = FORGOTTEN_SECS * 3;
         let history = [played(0, 0), played(now - 1, 2), played(1, 9)];
-        let row = |section| pick(section, &history, now, 1);
+        let row = |section| pick(section, &history, now, 1, ROW);
         assert_eq!(row(HomeSection::ContinueListening), [1, 2]);
         assert_eq!(row(HomeSection::MostPlayed), [2, 1]);
         assert_eq!(row(HomeSection::Rediscover), [2]);

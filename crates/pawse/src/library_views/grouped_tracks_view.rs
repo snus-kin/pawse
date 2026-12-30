@@ -1,3 +1,4 @@
+use crate::track_list::track_plays;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1156,6 +1157,7 @@ fn artist_track_row(
         .when(p.liked_enabled, |el| {
             el.child(like_button(track_id, track.base.liked, &p.buttons))
         })
+        .child(track_plays(cx, track.base.id))
         .child(track_duration(cx, track.base.duration.clone()))
         .child(add_to_queue_button(track_for_queue, 26., 16., &p.buttons))
         .id(ElementId::Integer(track_id as u64))

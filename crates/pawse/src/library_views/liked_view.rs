@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::track_list::track_plays;
 use audio_engine::EngineEvent;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -458,6 +459,7 @@ fn liked_track_row(
         .when(p.liked_enabled, |el| {
             el.child(like_button(track_id, row.base.liked, &p.buttons))
         })
+        .child(track_plays(cx, row.base.id))
         .child(track_duration(cx, row.base.duration.clone()))
         .child(add_to_queue_button(track_for_queue, 26., 16., &p.buttons))
         .id(ElementId::Integer(track_id as u64))
