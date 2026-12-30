@@ -69,6 +69,7 @@ pub static FR: Strings = lang! {
     release_other: "Autres",
     release_appears_on: "Apparaît sur",
     with_artists_t: "avec {}",
+    go_to_artist_t: "Aller à {}",
     cover_copy: "Copier la pochette",
     cover_save: "Enregistrer la pochette…",
     bio_source: "Source",

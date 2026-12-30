@@ -69,6 +69,7 @@ pub static JA: Strings = lang! {
     release_other: "その他",
     release_appears_on: "参加作品",
     with_artists_t: "{} と共演",
+    go_to_artist_t: "{}に移動",
     cover_copy: "カバーをコピー",
     cover_save: "カバーを保存…",
     bio_source: "出典",

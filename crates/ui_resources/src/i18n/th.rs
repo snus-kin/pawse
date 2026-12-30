@@ -69,6 +69,7 @@ pub static TH: Strings = lang! {
     release_other: "อื่น ๆ",
     release_appears_on: "ร่วมอยู่ใน",
     with_artists_t: "กับ {}",
+    go_to_artist_t: "ไปที่ {}",
     cover_copy: "คัดลอกปก",
     cover_save: "บันทึกปก…",
     bio_source: "แหล่งที่มา",

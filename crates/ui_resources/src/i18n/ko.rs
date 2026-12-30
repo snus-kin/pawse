@@ -69,6 +69,7 @@ pub static KO: Strings = lang! {
     release_other: "기타",
     release_appears_on: "참여 작품",
     with_artists_t: "{}와 함께",
+    go_to_artist_t: "{}(으)로 이동",
     cover_copy: "커버 복사",
     cover_save: "커버 저장…",
     bio_source: "출처",

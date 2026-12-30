@@ -141,6 +141,8 @@ pub struct Strings {
     pub release_appears_on: SharedString,
     /// "with Y": the other artists of a joint release, on an artist's page.
     pub with_artists_t: SharedString,
+    /// Track menu: jump to one of the track's artists.
+    pub go_to_artist_t: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,
     pub bio_source: SharedString,
@@ -721,6 +723,10 @@ impl Strings {
         } else {
             fill(&self.size_mb_t, &[&format!("{}", mb.round() as u64)])
         }
+    }
+
+    pub fn go_to_artist(&self, name: &str) -> String {
+        fill(&self.go_to_artist_t, &[name])
     }
 
     pub fn with_artists(&self, names: &str) -> String {

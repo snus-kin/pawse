@@ -69,6 +69,7 @@ pub static UK: Strings = lang! {
     release_other: "Інше",
     release_appears_on: "Участь у",
     with_artists_t: "з {}",
+    go_to_artist_t: "Перейти до {}",
     cover_copy: "Копіювати обкладинку",
     cover_save: "Зберегти обкладинку…",
     bio_source: "Джерело",

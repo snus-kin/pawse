@@ -69,6 +69,7 @@ pub static ZH: Strings = lang! {
     release_other: "其他",
     release_appears_on: "参与作品",
     with_artists_t: "与 {} 合作",
+    go_to_artist_t: "前往 {}",
     cover_copy: "复制封面",
     cover_save: "保存封面…",
     bio_source: "来源",

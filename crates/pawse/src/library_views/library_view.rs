@@ -73,6 +73,17 @@ enum NavEntry {
     },
 }
 
+fn same_page(a: &NavKey, b: &NavKey) -> bool {
+    match (a, b) {
+        (NavKey::Root(a), NavKey::Root(b)) => a == b,
+        (NavKey::Album(a), NavKey::Album(b)) | (NavKey::Playlist(a), NavKey::Playlist(b)) => a == b,
+        (NavKey::Artist(a, ga), NavKey::Artist(b, gb)) => a == b && ga == gb,
+        (NavKey::Genre(a), NavKey::Genre(b)) => a.key == b.key,
+        (NavKey::AllTracks, NavKey::AllTracks) => true,
+        _ => false,
+    }
+}
+
 impl NavEntry {
     fn key(&self) -> NavKey {
         match self {
@@ -404,12 +415,21 @@ impl LibraryView {
         }
     }
 
+    /// Going back to a page already on the stack returns to it instead of stacking a copy.
+    fn push_entry(&mut self, entry: NavEntry) {
+        let key = entry.key();
+        if let Some(at) = self.stack.iter().position(|e| same_page(&e.key(), &key)) {
+            self.stack.truncate(at);
+        }
+        self.stack.push(entry);
+    }
+
     fn show_album_tracks(&mut self, album: music_library::AlbumSummary, cx: &mut Context<Self>) {
         let view = cx.new(|cx| TracksView::new(&album, cx));
         let sub = cx.subscribe(&view, |this, _, event: &NavigateToArtistRequested, cx| {
             this.navigate_to_artist(event.artist_id, event.track_id, cx);
         });
-        self.stack.push(NavEntry::AlbumTracks {
+        self.push_entry(NavEntry::AlbumTracks {
             album_id: album.id,
             view,
             _sub: sub,
@@ -426,7 +446,7 @@ impl LibraryView {
     ) {
         let view = cx.new(|cx| GroupedTracksView::artist(&artist, grouping, cx));
         let subs = Self::grouped_tracks_subscriptions(&view, cx);
-        self.stack.push(NavEntry::ArtistTracks {
+        self.push_entry(NavEntry::ArtistTracks {
             artist_id: artist.id,
             grouping,
             view,
@@ -440,7 +460,7 @@ impl LibraryView {
         let sort = cx.global::<SettingsStore>().genres_sort();
         let view = cx.new(|cx| GroupedTracksView::genre(&genre, sort, cx));
         let subs = Self::grouped_tracks_subscriptions(&view, cx);
-        self.stack.push(NavEntry::GenreTracks {
+        self.push_entry(NavEntry::GenreTracks {
             genre,
             view,
             _subs: subs,
@@ -494,7 +514,7 @@ impl LibraryView {
                 cx,
             )
         });
-        self.stack.push(NavEntry::PlaylistTracks {
+        self.push_entry(NavEntry::PlaylistTracks {
             playlist_id: Some(playlist.id),
             view,
         });
@@ -512,7 +532,7 @@ impl LibraryView {
                 cx,
             )
         });
-        self.stack.push(NavEntry::PlaylistTracks {
+        self.push_entry(NavEntry::PlaylistTracks {
             playlist_id: None,
             view,
         });

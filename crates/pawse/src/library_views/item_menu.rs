@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, svg,
+    App, ElementId, EventEmitter, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div, px, svg,
 };
 use gpui_component::h_flex;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -13,6 +13,7 @@ use music_library::Track;
 
 use crate::cover_actions::{CoverSource, cover_items};
 use crate::localization::tr;
+use crate::now_playing::NavigateToArtistRequested;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
 use crate::theme_colors::Colors;
@@ -135,4 +136,48 @@ pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
         MenuTarget::Album(id) => cover_items(menu.separator(), CoverSource::Album(id), true),
         MenuTarget::Artist(_) => menu,
     }
+}
+
+/// The right-click menu of one track: play it, queue it, or jump to any of its artists.
+pub fn track_menu<V: EventEmitter<NavigateToArtistRequested> + 'static>(
+    menu: PopupMenu,
+    track: Rc<Track>,
+    play: impl Fn(&mut Window, &mut App) + Clone + 'static,
+    view: WeakEntity<V>,
+    cx: &App,
+) -> PopupMenu {
+    let track_id = track.id;
+    let mut menu = menu
+        .item(PopupMenuItem::new(tr().play.clone()).on_click(move |_, window, cx| play(window, cx)))
+        .item({
+            let track = track.clone();
+            PopupMenuItem::new(tr().play_next.clone())
+                .on_click(move |_, _, cx| play_tracks_next(vec![track.clone()], cx))
+        })
+        .item(
+            PopupMenuItem::new(tr().add_to_queue.clone())
+                .on_click(move |_, _, cx| append_tracks_to_queue(vec![track.clone()], cx)),
+        );
+    let artists = cx
+        .global::<Services>()
+        .library
+        .track_artists_with_ids(track_id);
+    if !artists.is_empty() {
+        menu = menu.separator();
+    }
+    for (artist_id, name) in artists {
+        let view = view.clone();
+        menu = menu.item(
+            PopupMenuItem::new(tr().go_to_artist(&name)).on_click(move |_, _, cx| {
+                view.update(cx, |_, cx| {
+                    cx.emit(NavigateToArtistRequested {
+                        artist_id,
+                        track_id: Some(track_id),
+                    });
+                })
+                .ok();
+            }),
+        );
+    }
+    menu
 }

@@ -69,6 +69,7 @@ pub static EN: Strings = lang! {
     release_other: "Other",
     release_appears_on: "Appears on",
     with_artists_t: "with {}",
+    go_to_artist_t: "Go to {}",
     cover_copy: "Copy cover",
     cover_save: "Save cover…",
     bio_source: "Source",

@@ -20,6 +20,7 @@ use crate::track_list::{
     LIKE_ROW_GROUP, RowButtonColors, TrackRowBase, add_to_playlist_button, add_to_queue_button,
     fmt_track_num, like_button, track_duration,
 };
+use gpui_component::menu::ContextMenuExt;
 use nucleo_matcher::{Config, Matcher};
 
 use crate::fuzzy::fuzzy_sorted;
@@ -446,6 +447,7 @@ fn track_row(
     let track_all_ix = row.track_all_ix;
     let is_current = Some(track_id) == view.current_track_id;
     let track_for_queue = view.tracks_all[row.track_all_ix].clone();
+    let view_track = track_for_queue.clone();
 
     h_flex()
         .group(LIKE_ROW_GROUP)
@@ -514,5 +516,31 @@ fn track_row(
                 cx,
             );
         }))
+        .context_menu({
+            let view = cx.entity().downgrade();
+            let track = view_track.clone();
+            move |menu, _, cx| {
+                let play_view = view.clone();
+                crate::library_views::item_menu::track_menu(
+                    menu,
+                    track.clone(),
+                    move |window, cx| {
+                        play_view
+                            .update(cx, |this, cx| {
+                                crate::track_list::play_replacing_queue(
+                                    this.tracks_all.clone(),
+                                    track_all_ix,
+                                    crate::playback_queue::QueueSource::Unknown,
+                                    window,
+                                    cx,
+                                );
+                            })
+                            .ok();
+                    },
+                    view.clone(),
+                    cx,
+                )
+            }
+        })
         .into_any_element()
 }

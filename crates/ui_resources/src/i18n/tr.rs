@@ -69,6 +69,7 @@ pub static TR: Strings = lang! {
     release_other: "Diğer",
     release_appears_on: "Yer aldığı",
     with_artists_t: "{} ile",
+    go_to_artist_t: "{} sayfasına git",
     cover_copy: "Kapağı kopyala",
     cover_save: "Kapağı kaydet…",
     bio_source: "Kaynak",

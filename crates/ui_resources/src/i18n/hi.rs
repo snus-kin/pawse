@@ -69,6 +69,7 @@ pub static HI: Strings = lang! {
     release_other: "अन्य",
     release_appears_on: "इनमें भी शामिल",
     with_artists_t: "{} के साथ",
+    go_to_artist_t: "{} पर जाएँ",
     cover_copy: "कवर कॉपी करें",
     cover_save: "कवर सहेजें…",
     bio_source: "स्रोत",
