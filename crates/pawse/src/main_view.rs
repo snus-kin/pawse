@@ -54,6 +54,7 @@ const QUEUE_WIDTH_MAX: f32 = 560.;
 const LYRICS_WIDTH_DEFAULT: f32 = 360.;
 const LYRICS_WIDTH_MIN: f32 = 280.;
 const LYRICS_WIDTH_MAX: f32 = 560.;
+const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(180);
 const QUEUE_ANIM: Duration = Duration::from_millis(200);
 const PANEL_BORDER: f32 = 1.;
 
@@ -129,6 +130,7 @@ pub struct MainView {
     settings_screen: Entity<crate::settings_view::SettingsScreen>,
     _screens_observe: Subscription,
     search_input: Entity<InputState>,
+    search_debounce: Option<gpui::Task<()>>,
     _remote_port_input: Entity<InputState>,
     _remote_port_subscription: Subscription,
     _scrobble_ui: Entity<ScrobbleUiState>,
@@ -207,7 +209,22 @@ impl MainView {
             move |this: &mut MainView, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
                     let query = this.search_input.read(cx).value().to_string();
-                    library_view.update(cx, |v, cx| v.apply_search(&query, cx));
+                    // Filtering a large library takes long enough to make typing
+                    // stutter, so wait for a pause. Clearing is immediate.
+                    if query.trim().is_empty() {
+                        this.search_debounce = None;
+                        library_view.update(cx, |v, cx| v.apply_search(&query, cx));
+                        return;
+                    }
+                    // Replacing the task cancels the one still waiting.
+                    this.search_debounce = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+                        let _ = this.update(cx, |this, cx| {
+                            let query = this.search_input.read(cx).value().to_string();
+                            this.library_view
+                                .update(cx, |v, cx| v.apply_search(&query, cx));
+                        });
+                    }));
                 }
                 InputEvent::Blur
                     // Only reclaim focus for keyboard shortcuts when nothing
@@ -706,6 +723,7 @@ impl MainView {
                 }
             }),
             search_input,
+            search_debounce: None,
             _remote_port_input: remote_port_input,
             _remote_port_subscription: remote_port_subscription,
             _scrobble_ui: scrobble_ui,
