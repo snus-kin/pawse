@@ -103,6 +103,7 @@ impl Stub {
     fn config(&self) -> Config {
         Config {
             url: self.url.clone(),
+            backup_url: None,
             user_id: "u1".into(),
             token: "tok".into(),
             device_id: "dev".into(),
@@ -223,13 +224,13 @@ fn authentication_returns_the_token_and_user_and_a_wrong_password_is_auth() {
             (401, "text/plain", b"nope".to_vec())
         }
     });
-    let config = authenticate(&stub.url, "me", "right", "device-1").unwrap();
+    let config = authenticate(&stub.url, None, "me", "right", "device-1").unwrap();
     assert_eq!(config.token, "abc");
     assert_eq!(config.user_id, "user-7");
     assert_eq!(config.device_id, "device-1");
     assert!(!config.url.ends_with('/'));
     assert_eq!(
-        authenticate(&stub.url, "me", "wrong", "device-1"),
+        authenticate(&stub.url, None, "me", "wrong", "device-1"),
         Err(Error::Auth)
     );
     let first = &stub.requests()[0];

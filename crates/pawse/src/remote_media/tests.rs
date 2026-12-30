@@ -65,6 +65,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn subsonic(url: String) -> RemoteConfig {
     RemoteConfig::Subsonic(subsonic::Config {
         url,
+        backup_url: None,
         username: "u".into(),
         password: "p".into(),
     })
@@ -73,6 +74,7 @@ fn subsonic(url: String) -> RemoteConfig {
 fn jellyfin(url: String) -> RemoteConfig {
     RemoteConfig::Jellyfin(jellyfin::Config {
         url,
+        backup_url: None,
         user_id: "u".into(),
         token: "t".into(),
         device_id: "d".into(),

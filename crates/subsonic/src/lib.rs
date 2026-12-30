@@ -27,6 +27,8 @@ const NAVIDROME_PLACEHOLDERS: [(usize, &str); 3] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub url: String,
+    /// The same server at another address, tried when `url` cannot be reached.
+    pub backup_url: Option<String>,
     pub username: String,
     pub password: String,
 }
@@ -189,7 +191,7 @@ struct EntryRef {
 }
 
 pub struct Client {
-    base: String,
+    bases: server_http::Bases,
     username: String,
     password: String,
     transport: Transport,
@@ -205,7 +207,7 @@ enum Payload {
 impl Client {
     pub fn new(config: &Config) -> Self {
         Self {
-            base: config.url.trim().trim_end_matches('/').to_string(),
+            bases: server_http::Bases::new(&config.url, config.backup_url.as_deref()),
             username: config.username.clone(),
             password: config.password.clone(),
             transport: Transport::new(),
@@ -433,26 +435,28 @@ impl Client {
             let token = hex(&Md5::digest(format!("{}{salt}", self.password).as_bytes()));
             vec![("t", token), ("s", salt)]
         };
-        let url = format!("{}/rest/{method}", self.base);
         let response = self
-            .transport
-            .call(|agent| {
-                let mut request = agent
-                    .get(url.as_str())
-                    .query("u", &self.username)
-                    .query("v", API_VERSION)
-                    .query("c", CLIENT_NAME)
-                    .query("f", "json");
-                for (key, value) in &credentials {
-                    request = request.query(*key, value);
-                }
-                for (key, value) in params {
-                    request = request.query(*key, *value);
-                }
-                if let Some(range) = range {
-                    request = server_http::with_range(request, range);
-                }
-                request.call()
+            .bases
+            .call(|base| {
+                let url = format!("{base}/rest/{method}");
+                self.transport.call(|agent| {
+                    let mut request = agent
+                        .get(url.as_str())
+                        .query("u", &self.username)
+                        .query("v", API_VERSION)
+                        .query("c", CLIENT_NAME)
+                        .query("f", "json");
+                    for (key, value) in &credentials {
+                        request = request.query(*key, value);
+                    }
+                    for (key, value) in params {
+                        request = request.query(*key, *value);
+                    }
+                    if let Some(range) = range {
+                        request = server_http::with_range(request, range);
+                    }
+                    request.call()
+                })
             })
             .map_err(|e| {
                 ServerFailure::Error(Error::Transient(server_http::redact(&e.to_string())))

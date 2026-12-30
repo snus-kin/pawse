@@ -59,6 +59,7 @@ pub static TR: Strings = lang! {
     local_folders: "Yerel klasörler",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic ve diğer Subsonic uyumlu sunucular.",
     server_url: "Sunucu adresi",
+    server_backup_url: "Yedek adres (isteğe bağlı, örn. Tailscale)",
     server_username: "Kullanıcı adı",
     server_password: "Parola",
     server_connect: "Bağlan",

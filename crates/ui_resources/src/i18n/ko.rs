@@ -59,6 +59,7 @@ pub static KO: Strings = lang! {
     local_folders: "로컬 폴더",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic 등 Subsonic 호환 서버.",
     server_url: "서버 주소",
+    server_backup_url: "백업 주소(선택, 예: Tailscale)",
     server_username: "사용자 이름",
     server_password: "비밀번호",
     server_connect: "연결",

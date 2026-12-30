@@ -59,6 +59,7 @@ pub static NL: Strings = lang! {
     local_folders: "Lokale mappen",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic en andere Subsonic-compatibele servers.",
     server_url: "Serveradres",
+    server_backup_url: "Back-upadres (optioneel, bijv. Tailscale)",
     server_username: "Gebruikersnaam",
     server_password: "Wachtwoord",
     server_connect: "Verbinden",

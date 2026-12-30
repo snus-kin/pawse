@@ -18,12 +18,19 @@ fn new_device_id(url: &str, username: &str) -> String {
     )
 }
 
-fn login(url: &str, username: &str, password: &str) -> Result<JellyfinServer, RemoteError> {
+fn login(
+    url: &str,
+    backup_url: Option<&str>,
+    username: &str,
+    password: &str,
+) -> Result<JellyfinServer, RemoteError> {
     let device_id = new_device_id(url, username);
-    let config = crate::servers::authenticate_jellyfin(url, username, password, &device_id)?;
+    let config =
+        crate::servers::authenticate_jellyfin(url, backup_url, username, password, &device_id)?;
     RemoteConfig::Jellyfin(config.clone()).client().ping()?;
     Ok(JellyfinServer {
         url: config.url,
+        backup_url: config.backup_url.unwrap_or_default(),
         username: username.to_string(),
         user_id: config.user_id,
         token: config.token,
@@ -49,6 +56,7 @@ fn connect(
         );
         return;
     };
+    let backup_url = inputs.read_backup(cx);
     set_connecting(
         &sources,
         ServerKind::Jellyfin,
@@ -60,7 +68,9 @@ fn connect(
     );
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
-        let result = net_runtime::unblock(move || login(&url, &username, &password)).await;
+        let result =
+            net_runtime::unblock(move || login(&url, backup_url.as_deref(), &username, &password))
+                .await;
         cx.update(|cx| {
             let server = match result {
                 Ok(server) => server,

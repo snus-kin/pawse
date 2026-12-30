@@ -59,6 +59,7 @@ pub static PL: Strings = lang! {
     local_folders: "Foldery lokalne",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic i inne serwery zgodne z Subsonic.",
     server_url: "Adres serwera",
+    server_backup_url: "Adres zapasowy (opcjonalnie, np. Tailscale)",
     server_username: "Nazwa użytkownika",
     server_password: "Hasło",
     server_connect: "Połącz",

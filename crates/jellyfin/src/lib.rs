@@ -15,6 +15,8 @@ const AUDIO_TYPE: &str = "Audio";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub url: String,
+    /// The same server at another address, tried when `url` cannot be reached.
+    pub backup_url: Option<String>,
     pub user_id: String,
     pub token: String,
     pub device_id: String,
@@ -211,21 +213,24 @@ pub struct ImageTags {
 
 pub fn authenticate(
     url: &str,
+    backup_url: Option<&str>,
     username: &str,
     password: &str,
     device_id: &str,
 ) -> Result<Config, Error> {
     let base = normalize(url);
     let body = serde_json::json!({ "Username": username, "Pw": password }).to_string();
-    let url = format!("{base}/Users/AuthenticateByName");
     let authorization = authorization(device_id, None);
-    let response = Transport::new()
-        .call(|agent| {
-            agent
-                .post(url.as_str())
-                .header("Authorization", &authorization)
-                .header("Content-Type", "application/json")
-                .send(body.as_str())
+    let response = server_http::Bases::new(&base, backup_url)
+        .call(|base| {
+            let url = format!("{base}/Users/AuthenticateByName");
+            Transport::new().call(|agent| {
+                agent
+                    .post(url.as_str())
+                    .header("Authorization", &authorization)
+                    .header("Content-Type", "application/json")
+                    .send(body.as_str())
+            })
         })
         .map_err(|e| Error::Transient(server_http::redact(&e.to_string())))?;
     let value = read_json(check_status(response)?, "AuthenticateByName")?;
@@ -240,6 +245,7 @@ pub fn authenticate(
     match (token, user_id) {
         (Some(token), Some(user_id)) => Ok(Config {
             url: base,
+            backup_url: backup_url.map(normalize).filter(|b| !b.is_empty()),
             user_id: user_id.to_string(),
             token: token.to_string(),
             device_id: device_id.to_string(),
@@ -249,7 +255,7 @@ pub fn authenticate(
 }
 
 pub struct Client {
-    base: String,
+    bases: server_http::Bases,
     user_id: String,
     authorization: String,
     transport: Transport,
@@ -259,7 +265,7 @@ pub struct Client {
 impl Client {
     pub fn new(config: &Config) -> Self {
         Self {
-            base: normalize(&config.url),
+            bases: server_http::Bases::new(&config.url, config.backup_url.as_deref()),
             user_id: config.user_id.clone(),
             authorization: authorization(&config.device_id, Some(&config.token)),
             transport: Transport::new(),
@@ -373,25 +379,27 @@ impl Client {
         params: &[(&str, &str)],
         favorite: bool,
     ) -> Result<Option<u16>, Error> {
-        let url = format!("{}{path}", self.base);
-        let sent = self.transport.call(|agent| {
-            if favorite {
-                let mut request = agent
-                    .post(url.as_str())
-                    .header("Authorization", &self.authorization);
-                for (key, value) in params {
-                    request = request.query(*key, *value);
+        let sent = self.bases.call(|base| {
+            let url = format!("{base}{path}");
+            self.transport.call(|agent| {
+                if favorite {
+                    let mut request = agent
+                        .post(url.as_str())
+                        .header("Authorization", &self.authorization);
+                    for (key, value) in params {
+                        request = request.query(*key, *value);
+                    }
+                    request.send_empty()
+                } else {
+                    let mut request = agent
+                        .delete(url.as_str())
+                        .header("Authorization", &self.authorization);
+                    for (key, value) in params {
+                        request = request.query(*key, *value);
+                    }
+                    request.call()
                 }
-                request.send_empty()
-            } else {
-                let mut request = agent
-                    .delete(url.as_str())
-                    .header("Authorization", &self.authorization);
-                for (key, value) in params {
-                    request = request.query(*key, *value);
-                }
-                request.call()
-            }
+            })
         });
         let response = sent.map_err(|e| Error::Transient(server_http::redact(&e.to_string())))?;
         let status = response.status().as_u16();
@@ -547,19 +555,21 @@ impl Client {
         params: &[(&str, &str)],
         range: Option<&str>,
     ) -> Result<ureq::http::Response<ureq::Body>, Error> {
-        let url = format!("{}{path}", self.base);
-        self.transport
-            .call(|agent| {
-                let mut request = agent
-                    .get(url.as_str())
-                    .header("Authorization", &self.authorization);
-                for (key, value) in params {
-                    request = request.query(*key, *value);
-                }
-                if let Some(range) = range {
-                    request = server_http::with_range(request, range);
-                }
-                request.call()
+        self.bases
+            .call(|base| {
+                let url = format!("{base}{path}");
+                self.transport.call(|agent| {
+                    let mut request = agent
+                        .get(url.as_str())
+                        .header("Authorization", &self.authorization);
+                    for (key, value) in params {
+                        request = request.query(*key, *value);
+                    }
+                    if let Some(range) = range {
+                        request = server_http::with_range(request, range);
+                    }
+                    request.call()
+                })
             })
             .map_err(|e| Error::Transient(server_http::redact(&e.to_string())))
     }

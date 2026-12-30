@@ -59,6 +59,7 @@ pub static ZH: Strings = lang! {
     local_folders: "本地文件夹",
     subsonic_servers_desc: "Navidrome、Gonic、Airsonic 等兼容 Subsonic 的服务器。",
     server_url: "服务器地址",
+    server_backup_url: "备用地址(可选,如 Tailscale)",
     server_username: "用户名",
     server_password: "密码",
     server_connect: "连接",

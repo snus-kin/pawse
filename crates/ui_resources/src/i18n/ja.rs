@@ -59,6 +59,7 @@ pub static JA: Strings = lang! {
     local_folders: "ローカルフォルダー",
     subsonic_servers_desc: "Navidrome、Gonic、Airsonic などの Subsonic 互換サーバー。",
     server_url: "サーバーのアドレス",
+    server_backup_url: "予備のアドレス(任意、例: Tailscale)",
     server_username: "ユーザー名",
     server_password: "パスワード",
     server_connect: "接続",

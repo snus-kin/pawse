@@ -30,11 +30,12 @@ fn error(error: jellyfin::Error) -> RemoteError {
 
 pub fn authenticate(
     url: &str,
+    backup_url: Option<&str>,
     username: &str,
     password: &str,
     device_id: &str,
 ) -> Result<jellyfin::Config, RemoteError> {
-    jellyfin::authenticate(url, username, password, device_id).map_err(error)
+    jellyfin::authenticate(url, backup_url, username, password, device_id).map_err(error)
 }
 
 impl ServerClient for Jellyfin {

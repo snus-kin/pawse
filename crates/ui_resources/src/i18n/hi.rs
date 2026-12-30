@@ -59,6 +59,7 @@ pub static HI: Strings = lang! {
     local_folders: "स्थानीय फ़ोल्डर",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic और अन्य Subsonic-संगत सर्वर।",
     server_url: "सर्वर का पता",
+    server_backup_url: "बैकअप पता (वैकल्पिक, जैसे Tailscale)",
     server_username: "उपयोगकर्ता नाम",
     server_password: "पासवर्ड",
     server_connect: "कनेक्ट करें",

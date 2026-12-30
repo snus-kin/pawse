@@ -88,6 +88,7 @@ impl Stub {
     fn client(&self, password: &str) -> Client {
         Client::new(&Config {
             url: self.url.clone(),
+            backup_url: None,
             username: "me".into(),
             password: password.into(),
         })
@@ -251,6 +252,7 @@ fn an_unreachable_server_is_transient_not_an_auth_failure() {
     drop(listener);
     let client = Client::new(&Config {
         url: format!("http://127.0.0.1:{port}"),
+        backup_url: None,
         username: "me".into(),
         password: "x".into(),
     });
@@ -564,4 +566,21 @@ fn a_song_without_lyrics_has_an_empty_list_and_an_old_server_an_error() {
         stub.client("x").lyrics("1"),
         Err(Error::Server(_))
     ));
+}
+
+#[test]
+fn an_unreachable_address_falls_back_to_the_backup() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let stub = Stub::start(|_, _| ok(serde_json::json!({})));
+    let client = Client::new(&Config {
+        url: format!("http://127.0.0.1:{port}"),
+        backup_url: Some(stub.url.clone()),
+        username: "me".into(),
+        password: "x".into(),
+    });
+    assert_eq!(client.ping(), Ok(()));
+    assert_eq!(client.ping(), Ok(()));
+    assert_eq!(stub.methods(), ["ping", "ping"]);
 }

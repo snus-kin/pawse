@@ -6,9 +6,11 @@ use ureq::tls::TlsConfig;
 use ureq::typestate::WithoutBody;
 use ureq::{Body, RequestBuilder};
 
+mod bases;
 pub mod lenient;
 mod transport;
 
+pub use bases::Bases;
 pub use transport::Transport;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

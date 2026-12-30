@@ -59,6 +59,7 @@ pub static VI: Strings = lang! {
     local_folders: "Thư mục cục bộ",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic và các máy chủ tương thích Subsonic khác.",
     server_url: "Địa chỉ máy chủ",
+    server_backup_url: "Địa chỉ dự phòng (tùy chọn, vd. Tailscale)",
     server_username: "Tên người dùng",
     server_password: "Mật khẩu",
     server_connect: "Kết nối",

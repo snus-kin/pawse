@@ -59,6 +59,7 @@ pub static ID: Strings = lang! {
     local_folders: "Folder lokal",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic, dan server lain yang kompatibel dengan Subsonic.",
     server_url: "Alamat server",
+    server_backup_url: "Alamat cadangan (opsional, mis. Tailscale)",
     server_username: "Nama pengguna",
     server_password: "Kata sandi",
     server_connect: "Hubungkan",

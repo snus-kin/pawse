@@ -829,6 +829,7 @@ mod tests {
             name: url.to_string(),
             config: RemoteConfig::Subsonic(subsonic::Config {
                 url: url.to_string(),
+                backup_url: None,
                 username: "me".into(),
                 password: "pw".into(),
             }),
@@ -1480,6 +1481,7 @@ mod tests {
                 name: url.clone(),
                 config: RemoteConfig::Jellyfin(jellyfin::Config {
                     url: url.clone(),
+                    backup_url: None,
                     user_id: "u1".into(),
                     token: "tok".into(),
                     device_id: "dev".into(),
@@ -1540,6 +1542,7 @@ mod tests {
         let jellyfin_at_down = RemoteServer {
             config: RemoteConfig::Jellyfin(jellyfin::Config {
                 url: "http://down".into(),
+                backup_url: None,
                 user_id: "u".into(),
                 token: "t".into(),
                 device_id: "d".into(),

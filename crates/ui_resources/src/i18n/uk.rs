@@ -59,6 +59,7 @@ pub static UK: Strings = lang! {
     local_folders: "Локальні теки",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic та інші Subsonic-сумісні сервери.",
     server_url: "Адреса сервера",
+    server_backup_url: "Резервна адреса (необов’язково, наприклад Tailscale)",
     server_username: "Ім’я користувача",
     server_password: "Пароль",
     server_connect: "Під’єднати",

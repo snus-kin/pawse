@@ -59,6 +59,7 @@ pub static CS: Strings = lang! {
     local_folders: "Místní složky",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic a další servery kompatibilní se Subsonic.",
     server_url: "Adresa serveru",
+    server_backup_url: "Záložní adresa (volitelné, např. Tailscale)",
     server_username: "Uživatelské jméno",
     server_password: "Heslo",
     server_connect: "Připojit",

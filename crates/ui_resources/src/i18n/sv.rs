@@ -59,6 +59,7 @@ pub static SV: Strings = lang! {
     local_folders: "Lokala mappar",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic och andra Subsonic-kompatibla servrar.",
     server_url: "Serveradress",
+    server_backup_url: "Reservadress (valfritt, t.ex. Tailscale)",
     server_username: "Användarnamn",
     server_password: "Lösenord",
     server_connect: "Anslut",

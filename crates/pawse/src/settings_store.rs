@@ -546,12 +546,19 @@ pub struct WindowPlacement {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubsonicServer {
     pub url: String,
+    /// The same server at a second address (LAN and Tailscale, say); used when `url` is unreachable.
+    #[serde(default)]
+    pub backup_url: String,
     pub username: String,
     #[serde(with = "secret_store::serde_string")]
     pub password: String,
 }
 
 impl SubsonicServer {
+    pub fn normalized_backup_url(&self) -> Option<String> {
+        Some(self.backup_url.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
+    }
+
     pub fn normalized_url(&self) -> String {
         self.url.trim().trim_end_matches('/').to_string()
     }
@@ -563,6 +570,7 @@ impl SubsonicServer {
     pub fn config(&self) -> subsonic::Config {
         subsonic::Config {
             url: self.normalized_url(),
+            backup_url: self.normalized_backup_url(),
             username: self.username.trim().to_string(),
             password: self.password.clone(),
         }
@@ -572,6 +580,9 @@ impl SubsonicServer {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct JellyfinServer {
     pub url: String,
+    /// The same server at a second address (LAN and Tailscale, say); used when `url` is unreachable.
+    #[serde(default)]
+    pub backup_url: String,
     pub username: String,
     pub user_id: String,
     #[serde(with = "secret_store::serde_string")]
@@ -580,6 +591,10 @@ pub struct JellyfinServer {
 }
 
 impl JellyfinServer {
+    pub fn normalized_backup_url(&self) -> Option<String> {
+        Some(self.backup_url.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty())
+    }
+
     pub fn normalized_url(&self) -> String {
         self.url.trim().trim_end_matches('/').to_string()
     }
@@ -591,6 +606,7 @@ impl JellyfinServer {
     pub fn config(&self) -> jellyfin::Config {
         jellyfin::Config {
             url: self.normalized_url(),
+            backup_url: self.normalized_backup_url(),
             user_id: self.user_id.clone(),
             token: self.token.clone(),
             device_id: self.device_id.clone(),

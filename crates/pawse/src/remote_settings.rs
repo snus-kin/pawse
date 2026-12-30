@@ -38,6 +38,7 @@ const ROW_BUTTON_MATCH: f32 = 0.05;
 #[derive(Clone)]
 pub struct ServerInputs {
     pub url: Entity<InputState>,
+    pub backup_url: Entity<InputState>,
     pub username: Entity<InputState>,
     pub password: Entity<InputState>,
 }
@@ -46,6 +47,8 @@ impl ServerInputs {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
             url: cx.new(|cx| InputState::new(window, cx).placeholder(tr().server_url.clone())),
+            backup_url: cx
+                .new(|cx| InputState::new(window, cx).placeholder(tr().server_backup_url.clone())),
             username: cx
                 .new(|cx| InputState::new(window, cx).placeholder(tr().server_username.clone())),
             password: cx.new(|cx| {
@@ -63,18 +66,27 @@ impl ServerInputs {
         if url.is_empty() || username.is_empty() {
             return None;
         }
-        let url = if url.contains("://") {
-            url
-        } else {
-            format!("http://{url}")
-        };
-        Some((url, username, password))
+        Some((with_scheme(url), username, password))
+    }
+
+    /// The optional second address of the same server.
+    pub fn read_backup(&self, cx: &App) -> Option<String> {
+        let url = self.backup_url.read(cx).value().trim().to_string();
+        (!url.is_empty()).then(|| with_scheme(url))
     }
 
     pub fn clear(&self, window: &mut Window, cx: &mut App) {
-        for input in [&self.url, &self.username, &self.password] {
+        for input in [&self.url, &self.backup_url, &self.username, &self.password] {
             input.update(cx, |state, cx| state.set_value("", window, cx));
         }
+    }
+}
+
+fn with_scheme(url: String) -> String {
+    if url.contains("://") {
+        url
+    } else {
+        format!("http://{url}")
     }
 }
 
@@ -538,6 +550,12 @@ fn server_form(
                         .flex_shrink_0()
                         .w(px(260.))
                         .child(Input::new(&inputs.url).small()),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(260.))
+                        .child(Input::new(&inputs.backup_url).small()),
                 )
                 .child(
                     div()

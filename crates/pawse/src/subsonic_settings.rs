@@ -27,6 +27,7 @@ fn connect(
     };
     let server = SubsonicServer {
         url,
+        backup_url: inputs.read_backup(cx).unwrap_or_default(),
         username,
         password,
     };

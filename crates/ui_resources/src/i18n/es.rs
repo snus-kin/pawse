@@ -59,6 +59,7 @@ pub static ES: Strings = lang! {
     local_folders: "Carpetas locales",
     subsonic_servers_desc: "Navidrome, Gonic, Airsonic y otros servidores compatibles con Subsonic.",
     server_url: "Dirección del servidor",
+    server_backup_url: "Dirección alternativa (opcional, p. ej. Tailscale)",
     server_username: "Usuario",
     server_password: "Contraseña",
     server_connect: "Conectar",

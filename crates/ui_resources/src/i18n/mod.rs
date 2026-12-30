@@ -130,6 +130,7 @@ pub struct Strings {
     pub local_folders: SharedString,
     pub subsonic_servers_desc: SharedString,
     pub server_url: SharedString,
+    pub server_backup_url: SharedString,
     pub server_username: SharedString,
     pub server_password: SharedString,
     pub server_connect: SharedString,

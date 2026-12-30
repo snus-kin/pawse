@@ -4210,6 +4210,7 @@ mod tests {
             name: url.to_string(),
             config: crate::servers::RemoteConfig::Subsonic(subsonic::Config {
                 url: url.to_string(),
+                backup_url: None,
                 username: "me".into(),
                 password: "pw".into(),
             }),
