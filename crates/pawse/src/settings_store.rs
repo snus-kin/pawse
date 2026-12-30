@@ -1159,12 +1159,26 @@ impl Default for ScrobbleSettings {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerReporting {
-    #[serde(default)]
+    /// On unless switched off: a server's play counts are meant to include these.
+    #[serde(default = "report_plays_by_default")]
     pub plays: bool,
     #[serde(default)]
     pub likes: bool,
+}
+
+fn report_plays_by_default() -> bool {
+    true
+}
+
+impl Default for ServerReporting {
+    fn default() -> Self {
+        Self {
+            plays: report_plays_by_default(),
+            likes: false,
+        }
+    }
 }
 
 impl ScrobbleSettings {

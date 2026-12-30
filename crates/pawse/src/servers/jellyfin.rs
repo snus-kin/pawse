@@ -66,6 +66,15 @@ impl ServerClient for Jellyfin {
         self.0.cover_art(key, max_size).map_err(error)
     }
 
+    fn scrobble(&self, key: &str, played_at: u64) -> Result<(), RemoteError> {
+        self.0.mark_played(key, played_at).map_err(error)
+    }
+
+    /// Jellyfin's now-playing needs a playback session, which Pawse doesn't open.
+    fn now_playing(&self, _key: &str) -> Result<(), RemoteError> {
+        Ok(())
+    }
+
     fn set_favorite(&self, key: &str, favorite: bool) -> Result<(), RemoteError> {
         self.0.set_favorite(key, favorite).map_err(error)
     }

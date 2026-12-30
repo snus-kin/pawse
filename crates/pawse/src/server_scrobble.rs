@@ -384,10 +384,7 @@ mod tests {
             true,
         )
         .unwrap();
-        assert!(
-            !jellyfin.accepts_scrobbles(),
-            "Jellyfin plays are not reported"
-        );
+        assert!(jellyfin.accepts_scrobbles());
 
         assert!(ServerTarget::new(1, ServerKind::Dlna, client, repo.clone(), true, true).is_none());
         let _ = std::fs::remove_file(&path);
