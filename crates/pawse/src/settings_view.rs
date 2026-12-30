@@ -145,13 +145,15 @@ pub struct SettingsPages {
     pub scrobbling: usize,
 }
 
-/// The settings modal's content: one tab for each settings card, then one for
-/// each tool.
+/// The settings modal's content: a tab for each settings page, holding its
+/// cards, then one for each tool.
 pub struct SettingsScreen {
     pages: SettingsPages,
     tools: Entity<ToolsView>,
-    /// The open tab, counting the cards and then the tools.
+    /// The open tab, counting the settings pages and then the tools.
     tab: usize,
+    /// The card to scroll to when `request` next changes.
+    anchor: Option<SharedString>,
     request: u64,
     _tools_observe: Subscription,
 }
@@ -163,6 +165,7 @@ impl SettingsScreen {
             pages,
             tools,
             tab: 0,
+            anchor: None,
             request: 0,
             _tools_observe: observe,
         }
@@ -176,32 +179,13 @@ impl SettingsScreen {
         self.pages = pages;
     }
 
-    fn cards(&self) -> Vec<SettingPage> {
-        self.pages
-            .pages
-            .iter()
-            .flat_map(SettingPage::split)
-            .collect()
-    }
-
-    /// The tab of a page's first card, or of its card with `anchor`.
-    pub fn tab_of(&self, page_ix: usize, anchor: Option<&str>) -> usize {
-        let before: usize = self.pages.pages[..page_ix.min(self.pages.pages.len())]
-            .iter()
-            .map(|page| page.split().len())
-            .sum();
-        let within = anchor
-            .and_then(|anchor| self.pages.pages.get(page_ix)?.anchor_position(anchor))
-            .unwrap_or(0);
-        before + within
-    }
-
     pub fn tool_tab(&self, tool_ix: usize) -> usize {
-        self.cards().len() + tool_ix
+        self.pages.pages.len() + tool_ix
     }
 
-    pub fn show(&mut self, tab: usize, cx: &mut Context<Self>) {
+    pub fn show(&mut self, tab: usize, anchor: Option<SharedString>, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.anchor = anchor;
         self.request += 1;
         cx.notify();
     }
@@ -213,15 +197,19 @@ impl SettingsScreen {
 
 impl Render for SettingsScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = self.cards();
+        let mut tabs = self.pages.pages.clone();
+        let first_tool = tabs.len();
         if cx.global::<SettingsStore>().tools_enabled() {
             tabs.extend(self.tools.read(cx).pages().iter().cloned());
         }
+        let tab = self.tab.min(tabs.len().saturating_sub(1));
         div().size_full().child(
             Settings::new("pawse-preferences")
                 .sidebar()
+                .divider_before(first_tool)
                 .pages(tabs)
-                .initial_page(self.tab)
+                .initial_page(tab)
+                .initial_anchor(self.anchor.clone())
                 .page_request(self.request)
                 .on_page_change(cx.listener(|this, tab: &usize, _, _| {
                     this.tab = *tab;

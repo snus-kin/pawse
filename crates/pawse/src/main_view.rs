@@ -844,20 +844,26 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let tab = self.settings_screen.read(cx).tab_of(page_ix, anchor);
-        self.open_tab(tab, window, cx);
+        let anchor = anchor.map(|a| gpui::SharedString::from(a.to_string()));
+        self.open_tab(page_ix, anchor, window, cx);
     }
 
     fn open_tool(&mut self, tool_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.settings_screen.read(cx).tool_tab(tool_ix);
-        self.open_tab(tab, window, cx);
+        self.open_tab(tab, None, window, cx);
     }
 
-    fn open_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_tab(
+        &mut self,
+        tab: usize,
+        anchor: Option<gpui::SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_settings = true;
         window.focus(&self.focus_handle, cx);
         self.settings_screen
-            .update(cx, |screen, cx| screen.show(tab, cx));
+            .update(cx, |screen, cx| screen.show(tab, anchor, cx));
         self.library_sources
             .update(cx, |sources, cx| sources.refresh_cache(cx));
         cx.notify();
@@ -880,7 +886,7 @@ impl MainView {
             self.close_settings(window, cx);
         } else {
             let tab = self.settings_screen.read(cx).tab();
-            self.open_tab(tab, window, cx);
+            self.open_tab(tab, None, window, cx);
         }
     }
 
