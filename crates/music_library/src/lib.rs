@@ -3496,6 +3496,8 @@ mod tests {
         song.play_count = Some(8);
         lib.apply_remote_listing(source, &[song], &[]).unwrap();
         assert_eq!(history(&lib), (1_000, 8, 2_000));
+        let track = lib.track_activity().unwrap()[0].track_id;
+        assert_eq!(lib.play_counts().unwrap(), [(track, 8)]);
     }
 
     #[test]

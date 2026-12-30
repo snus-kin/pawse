@@ -40,7 +40,8 @@ trigger (`main_view/doc.md`).
 - `playlist_import.rs` — import dialog: playlist files, then servers.
 - `playlist_export.rs` — saving Liked or a playlist as an `.m3u8` file.
 - `home_view.rs` — the Home tab, the start page: rows from the library's history, switched and
-  ordered from its Customise popover (`home_order`, `home_hidden`). It has no search field.
+  ordered from its Customise popover (`home_order`, `home_hidden`). A row's heading opens it into
+  a grid. It has no search field.
 - `item_menu.rs` — right-click menu on albums and artists (List and Grid): Play, Play next,
   Add to queue.
 - `track_row.rs` — shared by the track pages: Liked/playlist columns, the guest-credit

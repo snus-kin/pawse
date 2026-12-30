@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::track_list::track_plays;
 use audio_engine::EngineEvent;
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -526,6 +527,7 @@ fn playlist_track_row(
         .when_some(remove_playlist_id, |el, pid| {
             el.child(remove_from_playlist_button(track_id, pid, &p.buttons))
         })
+        .child(track_plays(cx, row.base.id))
         .child(track_duration(cx, row.base.duration.clone()))
         .child(add_to_queue_button(track_for_queue, 26., 16., &p.buttons))
         .id(ElementId::Integer(track_id as u64))

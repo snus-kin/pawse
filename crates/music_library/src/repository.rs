@@ -102,6 +102,8 @@ pub trait LibraryRepository: Send + Sync {
     fn album_artist_known(&self, album_id: i64) -> Result<bool>;
     fn artists(&self, grouping: ArtistGrouping) -> Result<Vec<ArtistSummary>>;
     fn track_activity(&self) -> Result<Vec<TrackActivity>>;
+    /// Plays of every track that has any, as (track, plays).
+    fn play_counts(&self) -> Result<Vec<(i64, i64)>>;
     /// Every listed artist with each track they appear on, as (artist, track).
     fn artist_track_ids(&self, grouping: ArtistGrouping) -> Result<Vec<(i64, i64)>>;
     fn artist_summary(&self, id: i64, grouping: ArtistGrouping) -> Result<Option<ArtistSummary>>;

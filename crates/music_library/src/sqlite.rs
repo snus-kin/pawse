@@ -2610,6 +2610,25 @@ impl LibraryRepository for SqliteLibrary {
             .map_err(LibraryError::Database)
     }
 
+    fn play_counts(&self) -> Result<Vec<(i64, i64)>> {
+        let conn = self.conn.lock().unwrap();
+        ensure_server_activity(&conn)?;
+        // The larger of what was played here and what the server counted.
+        let mut stmt = conn.prepare_cached(
+            "SELECT item_id, MAX(n) FROM ( \
+                 SELECT track_id AS item_id, COUNT(*) AS n FROM plays \
+                  WHERE qualified = 1 AND track_id IS NOT NULL GROUP BY track_id \
+                 UNION ALL \
+                 SELECT b.item_id, a.play_count FROM server_activity a \
+                   JOIN media_bindings b ON b.id = a.binding_id AND b.source_id = a.source_id \
+                  WHERE a.play_count > 0) \
+             GROUP BY item_id",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(LibraryError::Database)
+    }
+
     fn artist_track_ids(&self, grouping: ArtistGrouping) -> Result<Vec<(i64, i64)>> {
         let conn = self.conn.lock().unwrap();
         let ctes = membership_ctes(grouping);

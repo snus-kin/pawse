@@ -272,7 +272,7 @@ impl MeterModule {
 }
 
 /// A row of the Home page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HomeSection {
     ContinueListening,
