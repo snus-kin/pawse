@@ -88,6 +88,15 @@ pub struct Song {
     pub album_artists: Vec<Named>,
     #[serde(default, deserialize_with = "lenient::list")]
     pub genres: Vec<Named>,
+    /// When the server added the song, ISO 8601.
+    #[serde(default, deserialize_with = "lenient::opt_text")]
+    pub created: Option<String>,
+    /// This user's plays.
+    #[serde(default, deserialize_with = "lenient::number")]
+    pub play_count: Option<u32>,
+    /// When this user last played it (OpenSubsonic).
+    #[serde(default, deserialize_with = "lenient::opt_text")]
+    pub played: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

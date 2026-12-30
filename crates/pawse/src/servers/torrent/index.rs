@@ -484,6 +484,9 @@ pub(super) fn song(track: PreparedTrack, file: &FileEntry) -> RemoteSong {
             .is_cue
             .then(|| track.start_offset_ms.unwrap_or(0) as i64),
         gain_db: None,
+        added_at: None,
+        play_count: None,
+        last_played_at: None,
     }
 }
 

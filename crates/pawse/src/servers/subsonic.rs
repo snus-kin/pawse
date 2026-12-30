@@ -4,6 +4,7 @@ use super::{
     PlaylistScope, RemoteError, RemotePlaylist, ServerClient, joined_genres, one_line, real_album,
     real_artist, real_track_number, server_lyrics,
 };
+use crate::servers::unix_seconds;
 
 const MAIN_KIND: &str = "main";
 const BACKGROUND_ROLE: &str = "bg";
@@ -259,6 +260,9 @@ fn song(song: subsonic::Song) -> RemoteSong {
         cover_hash: None,
         start_offset_ms: None,
         gain_db: None,
+        added_at: song.created.as_deref().and_then(unix_seconds),
+        play_count: song.play_count,
+        last_played_at: song.played.as_deref().and_then(unix_seconds),
     }
 }
 

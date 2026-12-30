@@ -4,6 +4,7 @@ use super::{
     PlaylistScope, RemoteError, RemotePlaylist, ServerClient, joined_genres, one_line, real_album,
     real_artist, real_track_number, server_lyrics,
 };
+use crate::servers::unix_seconds;
 
 const KNOWN_CONTAINERS: [&str; 14] = [
     "flac", "mp3", "m4a", "mp4", "aac", "ogg", "opus", "wav", "aiff", "aif", "ape", "wv", "dsf",
@@ -213,6 +214,13 @@ fn song(item: jellyfin::Item) -> RemoteSong {
         gain_db: item.normalization_gain.map(|gain| gain as f32),
         key: item.id,
         start_offset_ms: None,
+        added_at: item.date_created.as_deref().and_then(unix_seconds),
+        play_count: item.user_data.play_count,
+        last_played_at: item
+            .user_data
+            .last_played_date
+            .as_deref()
+            .and_then(unix_seconds),
     }
 }
 

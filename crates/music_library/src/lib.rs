@@ -3475,6 +3475,30 @@ mod tests {
     }
 
     #[test]
+    fn a_servers_history_reaches_track_activity() {
+        let (lib, _path) = create_test_db();
+        let source = server(&lib);
+        let mut song = remote_song("one", "One");
+        song.added_at = Some(1_000);
+        song.play_count = Some(7);
+        song.last_played_at = Some(2_000);
+        lib.apply_remote_listing(source, std::slice::from_ref(&song), &[])
+            .unwrap();
+        // The scan is what turns a listing into tracks.
+        scan(&lib, vec![]);
+        let history = |lib: &SqliteLibrary| {
+            let row = lib.track_activity().unwrap().remove(0);
+            (row.added, row.plays, row.last_played)
+        };
+        assert_eq!(history(&lib), (1_000, 7, 2_000));
+
+        // The next listing replaces it.
+        song.play_count = Some(8);
+        lib.apply_remote_listing(source, &[song], &[]).unwrap();
+        assert_eq!(history(&lib), (1_000, 8, 2_000));
+    }
+
+    #[test]
     fn a_scan_holds_the_write_lock_only_until_it_catches_up() {
         let (lib, path) = create_test_db();
         lib.reconcile_local_sources(&folders(&["/music"])).unwrap();

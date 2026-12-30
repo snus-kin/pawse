@@ -1044,6 +1044,47 @@ fn upsert_remote_track(conn: &Connection, binding_id: i64, song: &RemoteSong) ->
     Ok(changed)
 }
 
+/// What servers say about their songs. Made on demand and left out of the
+/// numbered migrations, so it can't collide with one added upstream.
+fn ensure_server_activity(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS server_activity (
+             source_id INTEGER NOT NULL,
+             binding_id INTEGER NOT NULL,
+             added_at INTEGER,
+             play_count INTEGER,
+             last_played_at INTEGER,
+             PRIMARY KEY (binding_id)
+         );",
+    )?;
+    Ok(())
+}
+
+/// Replaces the server's history for every song of a finished listing.
+fn store_server_activity(conn: &Connection, source_id: i64, songs: &[RemoteSong]) -> Result<()> {
+    ensure_server_activity(conn)?;
+    conn.execute(
+        "DELETE FROM server_activity WHERE source_id = ?1",
+        [source_id],
+    )?;
+    let mut stmt = conn.prepare(
+        "INSERT OR REPLACE INTO server_activity \
+         SELECT source_id, id, ?4, ?5, ?6 FROM media_bindings \
+         WHERE source_id = ?1 AND source_key = ?2 AND start_offset_ms = ?3",
+    )?;
+    for song in songs {
+        stmt.execute(rusqlite::params![
+            source_id,
+            song.key,
+            song.start_offset_ms.unwrap_or(0),
+            song.added_at,
+            song.play_count,
+            song.last_played_at,
+        ])?;
+    }
+    Ok(())
+}
+
 fn apply_remote_listing(
     conn: &mut Connection,
     source_id: i64,
@@ -1187,6 +1228,7 @@ fn apply_remote_listing(
          WHERE id = ?2",
         rusqlite::params![now, source_id],
     )?;
+    store_server_activity(&tx, source_id, songs)?;
     tx.commit()?;
     Ok(report)
 }
@@ -2497,14 +2539,25 @@ impl LibraryRepository for SqliteLibrary {
 
     fn track_activity(&self) -> Result<Vec<crate::TrackActivity>> {
         let conn = self.conn.lock().unwrap();
+        ensure_server_activity(&conn)?;
+        // A server's date beats the day it was synced here. Plays made here are
+        // reported to the server, so take the larger count, not the sum.
         let mut stmt = conn.prepare_cached(
-            "SELECT t.id, t.album_id, t.path, m.created_at, \
-                    COALESCE(p.last_played, 0), COALESCE(p.plays, 0) \
+            "SELECT t.id, t.album_id, t.path, COALESCE(s.added_at, m.created_at), \
+                    MAX(COALESCE(p.last_played, 0), COALESCE(s.last_played, 0)), \
+                    MAX(COALESCE(p.plays, 0), COALESCE(s.plays, 0)) \
              FROM tracks t \
              JOIN media_items m ON m.id = t.id \
              LEFT JOIN (SELECT track_id, MAX(started_at) AS last_played, COUNT(*) AS plays \
                         FROM plays WHERE qualified = 1 GROUP BY track_id) p \
-               ON p.track_id = t.id",
+               ON p.track_id = t.id \
+             LEFT JOIN (SELECT b.item_id, MIN(a.added_at) AS added_at, \
+                               MAX(a.last_played_at) AS last_played, MAX(a.play_count) AS plays \
+                        FROM server_activity a \
+                        JOIN media_bindings b \
+                          ON b.id = a.binding_id AND b.source_id = a.source_id \
+                        GROUP BY b.item_id) s \
+               ON s.item_id = t.id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(crate::TrackActivity {
