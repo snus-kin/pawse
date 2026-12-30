@@ -303,6 +303,12 @@ pub struct MeterOptions {
     /// The sine peak, in dBFS, that reads 0 VU.
     pub vu_reference_db: i8,
     pub scope_ms: u8,
+    /// How long a VU needle takes to reach a steady level.
+    pub vu_rise_ms: u16,
+    /// The time an old scope trace takes to fade to about a third; 0 for none.
+    pub scope_persistence_ms: u16,
+    /// New scope traces per second.
+    pub scope_sweeps: u8,
 }
 
 impl Default for MeterOptions {
@@ -317,6 +323,9 @@ impl Default for MeterOptions {
             loudness_floor_db: -48,
             vu_reference_db: -9,
             scope_ms: 20,
+            vu_rise_ms: 600,
+            scope_persistence_ms: 250,
+            scope_sweeps: 30,
         }
     }
 }

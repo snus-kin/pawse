@@ -12,7 +12,7 @@ use gpui::{
     Window, canvas, div,
 };
 use gpui_component::ActiveTheme;
-use spectrum::meters::Meters;
+use spectrum::meters::{Meters, trigger};
 use spectrum::{Analyzer, MAX_WINDOW, Settings};
 
 use crate::frame_grid;
@@ -28,6 +28,8 @@ const POINTS: usize = 512;
 const SPECTROGRAM_POINTS: usize = 768;
 const RELEASE_SECONDS: f32 = 0.16;
 
+const SCOPE_POINTS: usize = 256;
+const SCOPE_TRACES: usize = 48;
 const SPECTROGRAM_RATE: f32 = 50.;
 const SPECTROGRAM_HISTORY: usize = 1_600;
 const SPECTROGRAM_RANGE: (f32, f32) = (-78., -18.);
@@ -75,6 +77,9 @@ struct Feed {
     right: Vec<f32>,
     rate: u32,
     spectrogram: VecDeque<Vec<u8>>,
+    /// Scope sweeps still glowing, oldest first, each with its age in seconds.
+    traces: VecDeque<(f32, Vec<f32>)>,
+    sweep_debt: f32,
 }
 
 impl Feed {
@@ -92,6 +97,8 @@ impl Feed {
             right: vec![0.; MAX_WINDOW],
             rate: 44_100,
             spectrogram: VecDeque::with_capacity(SPECTROGRAM_HISTORY),
+            traces: VecDeque::with_capacity(SCOPE_TRACES),
+            sweep_debt: 0.,
         }
     }
 
@@ -139,10 +146,47 @@ impl Feed {
         }
     }
 
+    /// Ages the scope's traces and, when one is due, draws a new one.
+    fn sweep(&mut self, dt: f32, options: MeterOptions) {
+        let fade = f32::from(options.scope_persistence_ms) / 1_000.;
+        for (age, _) in &mut self.traces {
+            *age += dt;
+        }
+        self.sweep_debt += dt * f32::from(options.scope_sweeps.max(1));
+        if self.sweep_debt < 1. {
+            return;
+        }
+        self.sweep_debt = self.sweep_debt.fract();
+
+        let span = ((self.rate as f32 * f32::from(options.scope_ms) / 1_000.) as usize)
+            .clamp(2, MAX_WINDOW / 4);
+        let from = MAX_WINDOW - span * 3;
+        let mono: Vec<f32> = self.left[from..]
+            .iter()
+            .zip(&self.right[from..])
+            .map(|(l, r)| (l + r) / 2.)
+            .collect();
+        let start = trigger(&mono, self.rate, span);
+        let trace = (0..SCOPE_POINTS)
+            .map(|i| mono[start + i * (span - 1) / (SCOPE_POINTS - 1)])
+            .collect();
+
+        // After three time constants a trace can no longer be seen.
+        self.traces.retain(|(age, _)| *age < fade * 3.);
+        if self.traces.len() == SCOPE_TRACES {
+            self.traces.pop_front();
+        }
+        self.traces.push_back((0., trace));
+    }
+
     fn is_settled(&self) -> bool {
         self.analyzer.is_settled(true)
             && self.fine.is_settled(true)
             && self.meters.is_quiet()
+            && self
+                .traces
+                .iter()
+                .all(|(_, trace)| trace.iter().all(|s| s.abs() < 1e-4))
             && self.spectrogram.iter().flatten().all(|&level| level == 0)
     }
 }
@@ -257,6 +301,9 @@ impl MetersView {
             SpectrumFrameRate::Efficient => frame_grid::SLOW,
         };
         let (modules, options) = (store.meter_modules(), store.meter_options());
+        self.feed
+            .meters
+            .set_vu_rise(f32::from(options.vu_rise_ms) / 1_000.);
         let buckets = usize::from(options.spectrogram_buckets).clamp(1, SPECTROGRAM_POINTS);
         if self.feed.buckets != buckets {
             self.feed.buckets = buckets;
@@ -355,6 +402,7 @@ impl MetersView {
         let columns = self.scroll_debt as usize;
         self.scroll_debt -= columns as f32;
         self.feed.scroll(columns);
+        self.feed.sweep(dt, self.options);
         cx.notify();
         let period = if cx.reduce_motion() {
             frame_grid::SLOWEST

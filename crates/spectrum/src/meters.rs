@@ -17,7 +17,12 @@ const BLOCKS_PER_SECOND: u32 = 10;
 const MOMENTARY_BLOCKS: usize = 4;
 const SHORT_BLOCKS: usize = 30;
 const PEAK_FALL_DB_PER_SECOND: f32 = 20.0;
-const VU_SECONDS: f32 = 0.065;
+/// How long a standard VU needle takes to reach 99% of a steady level.
+pub const VU_RISE_SECONDS: f32 = 0.3;
+// A slightly underdamped needle: it overshoots by a little over 1%.
+const VU_DAMPING: f32 = 0.81;
+/// Natural frequency times rise time, at that damping.
+const VU_STIFFNESS: f32 = 4.03;
 const CORRELATION_SECONDS: f32 = 0.3;
 const LOW_HZ: f32 = 250.0;
 const HIGH_HZ: f32 = 2_500.0;
@@ -39,7 +44,10 @@ pub struct Meters {
     block_len: u32,
     blocks: VecDeque<f64>,
     peak: [f32; 2],
+    /// Needle position and speed for each channel, in linear amplitude.
     vu: [f32; 2],
+    vu_speed: [f32; 2],
+    vu_rise: f32,
     products: [f32; 3],
     low: f32,
     below_high: f32,
@@ -69,10 +77,17 @@ impl Meters {
             *self = Self {
                 rate,
                 weighting: Some([KWeighting::new(rate), KWeighting::new(rate)]),
+                vu_rise: self.vu_rise,
                 ..Self::default()
             };
         }
-        let vu = 1.0 - (-1.0 / (VU_SECONDS * rate as f32)).exp();
+        let rise = if self.vu_rise > 0.0 {
+            self.vu_rise
+        } else {
+            VU_RISE_SECONDS
+        };
+        let stiffness = VU_STIFFNESS / rise;
+        let step = 1.0 / rate as f32;
         let correlation = 1.0 - (-1.0 / (CORRELATION_SECONDS * rate as f32)).exp();
         let (low, high) = (pole(LOW_HZ, rate), pole(HIGH_HZ, rate));
         let fall = 10f32.powf(-PEAK_FALL_DB_PER_SECOND / 20.0 / rate as f32);
@@ -96,7 +111,11 @@ impl Meters {
 
             for (channel, sample) in [l, r].into_iter().enumerate() {
                 self.peak[channel] = (self.peak[channel] * fall).max(sample.abs());
-                self.vu[channel] += (sample.abs() - self.vu[channel]) * vu;
+                // A mass on a spring, as the coil of a real meter is.
+                let pull = stiffness * stiffness * (sample.abs() - self.vu[channel]);
+                let drag = 2.0 * VU_DAMPING * stiffness * self.vu_speed[channel];
+                self.vu_speed[channel] += (pull - drag) * step;
+                self.vu[channel] += self.vu_speed[channel] * step;
             }
             for (slot, product) in self.products.iter_mut().zip([l * r, l * l, r * r]) {
                 *slot += (product - *slot) * correlation;
@@ -127,6 +146,11 @@ impl Meters {
                 self.column_len = 0;
             }
         }
+    }
+
+    /// How long the VU needle takes to get to 99% of a steady level.
+    pub fn set_vu_rise(&mut self, seconds: f32) {
+        self.vu_rise = seconds;
     }
 
     /// Lets every meter fall as it would while nothing is playing.
@@ -185,7 +209,7 @@ impl Meters {
     }
 
     pub fn is_quiet(&self) -> bool {
-        self.peak.iter().chain(&self.vu).all(|&v| v < QUIET)
+        self.peak.iter().chain(&self.vu).all(|&v| v.abs() < QUIET)
             && self.blocks.iter().all(|&e| e < f64::from(QUIET * QUIET))
             && self.columns.iter().all(|c| c.max < QUIET && c.min > -QUIET)
     }
@@ -241,6 +265,26 @@ mod tests {
         let mut meters = Meters::default();
         meters.process(RATE, &tone, &tone);
         assert!(meters.vu()[0].abs() < 0.3, "{:?}", meters.vu());
+    }
+
+    #[test]
+    fn the_vu_needle_has_the_inertia_it_is_given() {
+        let level = vec![0.5f32; RATE as usize * 2];
+        for rise in [0.3f32, 1.2] {
+            let mut meters = Meters::default();
+            meters.set_vu_rise(rise);
+            let at = (rise * RATE as f32) as usize;
+            meters.process(RATE, &level[..at / 3], &level[..at / 3]);
+            assert!(meters.vu[0] < 0.4, "still on its way: {}", meters.vu[0]);
+            meters.process(RATE, &level[at / 3..at], &level[at / 3..at]);
+            assert!((meters.vu[0] - 0.495).abs() < 0.005, "{}", meters.vu[0]);
+            let mut highest = 0.0f32;
+            for chunk in level[at..].chunks(480) {
+                meters.process(RATE, chunk, chunk);
+                highest = highest.max(meters.vu[0]);
+            }
+            assert!(highest < 0.51, "{highest}");
+        }
     }
 
     #[test]
