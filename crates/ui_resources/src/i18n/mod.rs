@@ -137,6 +137,7 @@ pub struct Strings {
     pub release_singles: SharedString,
     pub release_live: SharedString,
     pub release_compilations: SharedString,
+    pub release_other: SharedString,
     pub release_appears_on: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,

@@ -66,6 +66,7 @@ pub static UK: Strings = lang! {
     release_singles: "Сингли",
     release_live: "Концертні",
     release_compilations: "Збірки",
+    release_other: "Інше",
     release_appears_on: "Участь у",
     cover_copy: "Копіювати обкладинку",
     cover_save: "Зберегти обкладинку…",

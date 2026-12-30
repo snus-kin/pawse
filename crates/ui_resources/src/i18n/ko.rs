@@ -66,6 +66,7 @@ pub static KO: Strings = lang! {
     release_singles: "싱글",
     release_live: "라이브",
     release_compilations: "컴필레이션",
+    release_other: "기타",
     release_appears_on: "참여 작품",
     cover_copy: "커버 복사",
     cover_save: "커버 저장…",

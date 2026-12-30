@@ -66,6 +66,7 @@ pub static SV: Strings = lang! {
     release_singles: "Singlar",
     release_live: "Live",
     release_compilations: "Samlingar",
+    release_other: "Övrigt",
     release_appears_on: "Medverkar på",
     cover_copy: "Kopiera omslaget",
     cover_save: "Spara omslaget…",

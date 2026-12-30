@@ -83,6 +83,10 @@ struct ReleaseGroup {
     title: String,
     #[serde(default)]
     relations: Vec<Relation>,
+    #[serde(default, rename = "primary-type")]
+    primary_type: Option<String>,
+    #[serde(default, rename = "secondary-types")]
+    secondary_types: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -286,6 +290,59 @@ fn wikidata_id(relations: &[Relation]) -> Option<String> {
         })
 }
 
+/// What MusicBrainz calls each of the artist's release groups, by normalized title:
+/// `album`, `ep`, `single`, `live`, `compilation` or `other`.
+pub fn release_types(
+    agent: &Agent,
+    artist_id: &str,
+) -> Result<std::collections::HashMap<String, String>, Error> {
+    let mut kinds = std::collections::HashMap::new();
+    for page in 0..5 {
+        let body = get_text(
+            agent
+                .get(format!("{ROOT}/release-group"))
+                .query("artist", artist_id)
+                .query("fmt", "json")
+                .query("limit", RELEASE_GROUP_PAGE.to_string())
+                .query("offset", (page * RELEASE_GROUP_PAGE).to_string()),
+        )?;
+        let total = parse_release_types(&body, &mut kinds)?;
+        if (page + 1) * RELEASE_GROUP_PAGE >= total {
+            break;
+        }
+    }
+    Ok(kinds)
+}
+
+fn parse_release_types(
+    body: &str,
+    kinds: &mut std::collections::HashMap<String, String>,
+) -> Result<usize, Error> {
+    let response: BrowseResponse =
+        serde_json::from_str(body).map_err(|e| Error::Parse(e.to_string()))?;
+    for group in &response.release_groups {
+        let has = |name: &str| group.secondary_types.iter().any(|t| t == name);
+        let kind = if has("Live") {
+            "live"
+        } else if has("Compilation") {
+            "compilation"
+        } else if !group.secondary_types.is_empty() {
+            "other"
+        } else {
+            match group.primary_type.as_deref() {
+                Some("Album") => "album",
+                Some("EP") => "ep",
+                Some("Single") => "single",
+                _ => "other",
+            }
+        };
+        kinds
+            .entry(cover_search::matching::normalize(&group.title))
+            .or_insert_with(|| kind.to_string());
+    }
+    Ok(response.count)
+}
+
 /// The release group of `artist_id` titled `title`, if there is one (first 3 pages).
 pub fn release_group_id(
     agent: &Agent,
@@ -356,6 +413,22 @@ fn deezer_artist_id(url: &str) -> Option<String> {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    #[test]
+    fn release_groups_are_typed() {
+        let body = r#"{"release-group-count":4,"release-groups":[
+            {"id":"1","title":"Blue","primary-type":"EP","secondary-types":[]},
+            {"id":"2","title":"Live At Leeds","primary-type":"Album","secondary-types":["Live"]},
+            {"id":"3","title":"Hit","primary-type":"Single"},
+            {"id":"4","title":"Plain","primary-type":"Album"}]}"#;
+        let mut kinds = std::collections::HashMap::new();
+        assert_eq!(parse_release_types(body, &mut kinds).unwrap(), 4);
+        let get = |t: &str| kinds[&cover_search::matching::normalize(t)].as_str();
+        assert_eq!(get("Blue"), "ep");
+        assert_eq!(get("Live At Leeds"), "live");
+        assert_eq!(get("Hit"), "single");
+        assert_eq!(get("Plain"), "album");
+    }
 
     #[test]
     fn search_keeps_names_and_aliases() {

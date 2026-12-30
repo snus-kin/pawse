@@ -66,6 +66,7 @@ pub static CS: Strings = lang! {
     release_singles: "Singly",
     release_live: "Živě",
     release_compilations: "Kompilace",
+    release_other: "Ostatní",
     release_appears_on: "Hostuje na",
     cover_copy: "Kopírovat obal",
     cover_save: "Uložit obal…",

@@ -66,6 +66,7 @@ pub static RU: Strings = lang! {
     release_singles: "Синглы",
     release_live: "Концертные",
     release_compilations: "Сборники",
+    release_other: "Прочее",
     release_appears_on: "Участие в",
     cover_copy: "Копировать обложку",
     cover_save: "Сохранить обложку…",

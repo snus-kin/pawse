@@ -66,6 +66,7 @@ pub static NL: Strings = lang! {
     release_singles: "Singles",
     release_live: "Live",
     release_compilations: "Compilaties",
+    release_other: "Overig",
     release_appears_on: "Te horen op",
     cover_copy: "Hoes kopiëren",
     cover_save: "Hoes opslaan…",

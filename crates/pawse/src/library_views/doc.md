@@ -284,4 +284,4 @@ Owner's calls; ask before changing.
 
 ## Artist page release types
 
-The artist page (not genres) shows covers only, split into Albums, EPs, Singles, Live, Compilations and Appears on. `release_type::classify` guesses the type from the title and the size, because the library stores none. Albums where the artist has only some tracks (and the full-albums toggle is off) go under Appears on. Columns come from the measured width; click opens the album.
+The artist page (not genres) shows covers only, split into Albums, EPs, Singles, Live, Compilations, Other and Appears on. The type is MusicBrainz's release-group type (`artist_info::Lookup::release_types`), fetched once per artist, kept in the `album_info` table under `release_type::STORE_KEY`, and refetched after a week if nothing came back. Albums MusicBrainz doesn't know, or before the answer arrives, show under Albums. Albums where the artist has only some tracks (full-albums toggle off) go under Appears on. Columns come from the measured width; click opens the album.

@@ -66,6 +66,7 @@ pub static JA: Strings = lang! {
     release_singles: "シングル",
     release_live: "ライブ",
     release_compilations: "コンピレーション",
+    release_other: "その他",
     release_appears_on: "参加作品",
     cover_copy: "カバーをコピー",
     cover_save: "カバーを保存…",

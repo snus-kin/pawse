@@ -66,6 +66,7 @@ pub static ID: Strings = lang! {
     release_singles: "Single",
     release_live: "Langsung",
     release_compilations: "Kompilasi",
+    release_other: "Lainnya",
     release_appears_on: "Muncul di",
     cover_copy: "Salin sampul",
     cover_save: "Simpan sampul…",

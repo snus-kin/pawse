@@ -66,6 +66,7 @@ pub static HI: Strings = lang! {
     release_singles: "सिंगल",
     release_live: "लाइव",
     release_compilations: "संकलन",
+    release_other: "अन्य",
     release_appears_on: "इनमें भी शामिल",
     cover_copy: "कवर कॉपी करें",
     cover_save: "कवर सहेजें…",

@@ -33,7 +33,7 @@ use crate::library_service::{LibraryEvent, LibraryService};
 use crate::library_views::albums_view::no_matches;
 use crate::library_views::cover_grid::{self, MeasuredGrid};
 use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_menu, tile_actions};
-use crate::library_views::release_type::{Release, classify};
+use crate::library_views::release_type::{Release, STORE_KEY};
 use crate::library_views::track_row::{TITLE_MIN_WIDTH, artist_column, guest_credits};
 use crate::localization::{LangChanged, tr};
 use crate::now_playing::{NavigateToAlbumRequested, NavigateToArtistRequested};
@@ -79,7 +79,6 @@ struct AlbumGroup {
     year_label: Option<SharedString>,
     cover: Option<Arc<Image>>,
     has_credits: bool,
-    minutes: f32,
     tracks: Vec<TrackRow>,
     /// Indices of `tracks` in the flat artist-wide list (used as playback queue index).
     global_indices: Vec<usize>,
@@ -125,6 +124,14 @@ impl Grid {
             rem,
         }
     }
+}
+
+/// What the artist page needs to lay out its release sections.
+struct ReleaseLayout<'a> {
+    partial: &'a HashSet<i64>,
+    show_full: bool,
+    grid: Grid,
+    release_kinds: &'a HashMap<String, String>,
 }
 
 const RELEASE_HEADER_HEIGHT: f32 = 44.;
@@ -201,6 +208,9 @@ pub struct GroupedTracksView {
     show_full_albums: bool,
     measured_width: Pixels,
     grid: Grid,
+    /// MusicBrainz release type by normalized album title (artist page).
+    release_kinds: HashMap<String, String>,
+    kinds_loading: bool,
     missing_in_cache: bool,
     fills_seen: u64,
     _fill_subscription: Subscription,
@@ -293,7 +303,12 @@ impl GroupedTracksView {
             &groups,
             tr(),
             header_height(card.as_deref()),
-            (!scope.is_genre()).then_some((&partial_albums, false, grid)),
+            (!scope.is_genre()).then_some(ReleaseLayout {
+                partial: &partial_albums,
+                show_full: false,
+                grid,
+                release_kinds: &HashMap::new(),
+            }),
         );
 
         let engine_subscription = cx.subscribe(
@@ -386,7 +401,7 @@ impl GroupedTracksView {
             scroll_handle.scroll_to_item(item_ix, gpui::ScrollStrategy::Center);
         }
 
-        Self {
+        let mut this = Self {
             scope,
             title,
             tracks_all,
@@ -406,6 +421,8 @@ impl GroupedTracksView {
             show_full_albums: false,
             measured_width: px(0.),
             grid,
+            release_kinds: HashMap::new(),
+            kinds_loading: false,
             missing_in_cache,
             fills_seen,
             _fill_subscription: fill_subscription,
@@ -417,16 +434,86 @@ impl GroupedTracksView {
             _card_observer: card_observer,
             _lang_subscription: lang_subscription,
             _settings_observer: settings_observer,
+        };
+        this.load_release_kinds(cx);
+        this
+    }
+
+    /// Ask MusicBrainz what kind of release each album is, once a week at most.
+    fn load_release_kinds(&mut self, cx: &mut Context<Self>) {
+        if self.scope.is_genre() || self.kinds_loading || !self.release_kinds.is_empty() {
+            return;
         }
+        let library = cx.global::<Services>().library.clone();
+        let artist = self.title.to_string();
+        let stored = library.album_info(&artist, STORE_KEY);
+        if let Some(kinds) = stored
+            .as_ref()
+            .and_then(|row| row.bio.as_deref())
+            .and_then(|json| serde_json::from_str(json).ok())
+        {
+            self.release_kinds = kinds;
+            self.rebuild_items();
+            cx.notify();
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        if stored.is_some_and(|row| now - row.fetched_at < 7 * 24 * 3600)
+            || !cx.global::<SettingsStore>().artist_info_from_internet()
+        {
+            return;
+        }
+        let Some(mbid) = library
+            .artist_info(&artist)
+            .and_then(|row| row.facts)
+            .and_then(|json| serde_json::from_str::<artist_info::ArtistFacts>(&json).ok())
+            .map(|facts| facts.mbid)
+            .filter(|mbid| !mbid.is_empty())
+        else {
+            return;
+        };
+        self.kinds_loading = true;
+        cx.spawn(async move |this, cx| {
+            let found =
+                net_runtime::unblock(move || artist_info::Lookup::new().release_types(&mbid)).await;
+            let kinds = match found {
+                Ok(kinds) => kinds,
+                Err(e) => {
+                    log::debug!("release types: {artist}: {e}");
+                    let _ = this.update(cx, |this, _| this.kinds_loading = false);
+                    return;
+                }
+            };
+            library.save_album_info(
+                &artist,
+                STORE_KEY,
+                &music_library::AlbumInfoRow {
+                    bio: serde_json::to_string(&kinds)
+                        .ok()
+                        .filter(|_| !kinds.is_empty()),
+                    fetched_at: now,
+                },
+            );
+            let _ = this.update(cx, |this, cx| {
+                this.kinds_loading = false;
+                this.release_kinds = kinds;
+                this.rebuild_items();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn rebuild_items(&mut self) {
         let header = header_height(self.card.as_deref());
-        let release = (!self.scope.is_genre()).then_some((
-            &self.partial_albums,
-            self.show_full_albums,
-            self.grid,
-        ));
+        let release = (!self.scope.is_genre()).then_some(ReleaseLayout {
+            partial: &self.partial_albums,
+            show_full: self.show_full_albums,
+            grid: self.grid,
+            release_kinds: &self.release_kinds,
+        });
         let (items, sizes) = Self::build_items(&self.groups, tr(), header, release);
         self.items = items;
         self.item_sizes = Rc::new(sizes);
@@ -446,6 +533,7 @@ impl GroupedTracksView {
         let before = header_height(self.card.as_deref());
         self.member_links = member_links(card.as_deref(), cx);
         self.card = card;
+        self.load_release_kinds(cx);
         let delta = header_height(self.card.as_deref()) - before;
         self.rebuild_items();
         let offset = self.scroll_handle.offset();
@@ -479,17 +567,27 @@ impl GroupedTracksView {
         groups: &[AlbumGroup],
         strings: &ui_resources::i18n::Strings,
         header: f32,
-        release: Option<(&HashSet<i64>, bool, Grid)>,
+        release: Option<ReleaseLayout>,
     ) -> (Vec<ItemKind>, Vec<Size<Pixels>>) {
         let mut items = vec![ItemKind::PageHeader];
         let mut sizes = vec![size(px(300.), px(header))];
-        if let Some((partial, show_full, grid)) = release {
+        if let Some(ReleaseLayout {
+            partial,
+            show_full,
+            grid,
+            release_kinds,
+        }) = release
+        {
             let kinds: Vec<Release> = groups
                 .iter()
                 .map(|g| {
                     let appears_on =
                         !show_full && g.album_id.is_some_and(|id| partial.contains(&id));
-                    classify(&g.album_title, g.tracks.len(), g.minutes, appears_on)
+                    if appears_on {
+                        return Release::AppearsOn;
+                    }
+                    let key = cover_search::matching::normalize(&g.album_title);
+                    Release::from_kind(release_kinds.get(&key).map(String::as_str))
                 })
                 .collect();
             let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
@@ -499,6 +597,7 @@ impl GroupedTracksView {
                 (Release::Single, &strings.release_singles),
                 (Release::Live, &strings.release_live),
                 (Release::Compilation, &strings.release_compilations),
+                (Release::Other, &strings.release_other),
                 (Release::AppearsOn, &strings.release_appears_on),
             ] {
                 let members: Vec<usize> = (0..groups.len()).filter(|&i| kinds[i] == kind).collect();
@@ -787,10 +886,6 @@ fn build_haystacks(
         .collect()
 }
 
-fn minutes(track: &music_library::Track) -> f32 {
-    track.duration_ms.unwrap_or(0) as f32 / 60_000.
-}
-
 fn group_runs(
     tracks: &[Rc<music_library::Track>],
     indices: impl IntoIterator<Item = usize>,
@@ -809,7 +904,6 @@ fn group_runs(
         {
             let row = TrackRow::from_track(track, credits);
             last.has_credits |= !row.credit.is_empty();
-            last.minutes += minutes(track);
             last.tracks.push(row);
             last.global_indices.push(ix);
             continue;
@@ -828,7 +922,6 @@ fn group_runs(
             year_label: track.year.map(|y| y.to_string().into()),
             cover,
             has_credits: !row.credit.is_empty(),
-            minutes: minutes(track),
             tracks: vec![row],
             global_indices: vec![ix],
         });

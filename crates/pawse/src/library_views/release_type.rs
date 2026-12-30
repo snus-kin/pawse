@@ -1,72 +1,42 @@
-//! Guess what kind of release an album is. Nothing in the library stores it.
+//! Release types come from MusicBrainz; see `artist_info::Lookup::release_types`.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Release {
     Album,
     Ep,
     Single,
     Live,
     Compilation,
+    Other,
     AppearsOn,
 }
 
-fn has_word(title: &str, word: &str) -> bool {
-    title
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|w| w == word)
+impl Release {
+    /// `kind` is MusicBrainz's answer for the album, if it had one. Albums it
+    /// doesn't know sit with the albums.
+    pub(super) fn from_kind(kind: Option<&str>) -> Self {
+        match kind {
+            Some("ep") => Release::Ep,
+            Some("single") => Release::Single,
+            Some("live") => Release::Live,
+            Some("compilation") => Release::Compilation,
+            Some("other") => Release::Other,
+            _ => Release::Album,
+        }
+    }
 }
 
-/// `title` is matched case-insensitively; `minutes` is the total running time.
-pub(super) fn classify(title: &str, tracks: usize, minutes: f32, appears_on: bool) -> Release {
-    if appears_on {
-        return Release::AppearsOn;
-    }
-    let t = title.to_lowercase();
-    if has_word(&t, "live") || has_word(&t, "unplugged") || t.contains("in concert") {
-        return Release::Live;
-    }
-    if [
-        "greatest hits",
-        "best of",
-        "anthology",
-        "collection",
-        "compilation",
-        "essential",
-    ]
-    .iter()
-    .any(|m| t.contains(m))
-    {
-        return Release::Compilation;
-    }
-    if t.ends_with(" ep") || t.contains("(ep)") || t.contains("[ep]") {
-        return Release::Ep;
-    }
-    if t.ends_with(" single") || t.contains("(single)") || t.contains("[single]") {
-        return Release::Single;
-    }
-    match (tracks, minutes) {
-        (..=3, ..20.) => Release::Single,
-        (..=6, ..30.) => Release::Ep,
-        _ => Release::Album,
-    }
-}
+/// Key of the stored artist-wide answer, kept in the `album_info` table.
+pub(super) const STORE_KEY: &str = "\u{1}release-types";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn titles_and_sizes_decide() {
-        assert_eq!(classify("Abbey Road", 17, 47., false), Release::Album);
-        assert_eq!(classify("Blue - EP", 12, 50., false), Release::Ep);
-        assert_eq!(classify("Hit", 2, 7., false), Release::Single);
-        assert_eq!(classify("Five Songs", 5, 22., false), Release::Ep);
-        assert_eq!(classify("Alive", 10, 40., false), Release::Album);
-        assert_eq!(classify("Live at Leeds", 6, 40., false), Release::Live);
-        assert_eq!(
-            classify("Greatest Hits", 18, 70., false),
-            Release::Compilation
-        );
-        assert_eq!(classify("Anything", 1, 3., true), Release::AppearsOn);
+    fn unknown_albums_are_albums() {
+        assert_eq!(Release::from_kind(None), Release::Album);
+        assert_eq!(Release::from_kind(Some("ep")), Release::Ep);
+        assert_eq!(Release::from_kind(Some("other")), Release::Other);
     }
 }

@@ -80,6 +80,14 @@ impl Lookup {
         }
     }
 
+    /// MusicBrainz's release type of each of the artist's albums, by normalized title.
+    pub fn release_types(
+        &self,
+        artist_mbid: &str,
+    ) -> Result<std::collections::HashMap<String, String>, Error> {
+        self.musicbrainz(|agent| musicbrainz::release_types(agent, artist_mbid))
+    }
+
     /// The Wikipedia text about one of an artist's albums.
     pub fn album_bio(
         &self,

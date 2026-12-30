@@ -66,6 +66,7 @@ pub static TH: Strings = lang! {
     release_singles: "ซิงเกิล",
     release_live: "ไลฟ์",
     release_compilations: "รวมเพลง",
+    release_other: "อื่น ๆ",
     release_appears_on: "ร่วมอยู่ใน",
     cover_copy: "คัดลอกปก",
     cover_save: "บันทึกปก…",

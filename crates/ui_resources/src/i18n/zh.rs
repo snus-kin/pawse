@@ -66,6 +66,7 @@ pub static ZH: Strings = lang! {
     release_singles: "单曲",
     release_live: "现场",
     release_compilations: "合辑",
+    release_other: "其他",
     release_appears_on: "参与作品",
     cover_copy: "复制封面",
     cover_save: "保存封面…",
