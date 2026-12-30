@@ -93,6 +93,7 @@ pub struct Strings {
     pub add_to_playlist: SharedString,
     pub remove_from_playlist: SharedString,
     pub add_to_queue: SharedString,
+    pub play_next: SharedString,
     pub add_album_to_queue: SharedString,
     pub add_artist_tracks_to_queue: SharedString,
     pub replace_queue: SharedString,

@@ -39,6 +39,8 @@ trigger (`main_view/doc.md`).
   playlists button, Import and AI.
 - `playlist_import.rs` — import dialog: playlist files, then servers.
 - `playlist_export.rs` — saving Liked or a playlist as an `.m3u8` file.
+- `item_menu.rs` — right-click menu on albums and artists (List and Grid): Play, Play next,
+  Add to queue.
 - `track_row.rs` — shared by the track pages: Liked/playlist columns, the guest-credit
   rule, search haystacks, the unavailable label. `build_artist_map` is used by the queue.
 

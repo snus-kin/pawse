@@ -26,6 +26,7 @@ pub static TR: Strings = lang! {
     add_to_playlist: "Çalma listesine ekle",
     remove_from_playlist: "Çalma listesinden kaldır",
     add_to_queue: "Sıraya ekle",
+    play_next: "Sıradaki olarak çal",
     add_album_to_queue: "Albümü sıraya ekle",
     add_artist_tracks_to_queue: "Sanatçının parçalarını sıraya ekle",
     full_albums_tooltip: "Bazı albümler yalnızca bu sanatçının yer aldığı parçaları gösterir. Bu albümleri, diğer sanatçıların parçaları dahil, tam olarak göstermek için açın.",

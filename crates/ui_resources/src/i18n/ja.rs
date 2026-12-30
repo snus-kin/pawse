@@ -26,6 +26,7 @@ pub static JA: Strings = lang! {
     add_to_playlist: "プレイリストに追加",
     remove_from_playlist: "プレイリストから削除",
     add_to_queue: "キューに追加",
+    play_next: "次に再生",
     add_album_to_queue: "アルバムをキューに追加",
     add_artist_tracks_to_queue: "アーティストの曲をキューに追加",
     full_albums_tooltip: "一部のアルバムにはこのアーティストが参加した曲のみが表示されます。オンにすると、他のアーティストの曲も含めてアルバム全体を表示します。",

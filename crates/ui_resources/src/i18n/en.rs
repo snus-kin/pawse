@@ -26,6 +26,7 @@ pub static EN: Strings = lang! {
     add_to_playlist: "Add to playlist",
     remove_from_playlist: "Remove from playlist",
     add_to_queue: "Add to queue",
+    play_next: "Play next",
     add_album_to_queue: "Add album to queue",
     add_artist_tracks_to_queue: "Add artist's tracks to queue",
     full_albums_tooltip: "Some albums list only the tracks this artist performed on. Turn this on to show those albums in full, including tracks by other artists.",

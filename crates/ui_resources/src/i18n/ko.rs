@@ -26,6 +26,7 @@ pub static KO: Strings = lang! {
     add_to_playlist: "재생목록에 추가",
     remove_from_playlist: "재생목록에서 제거",
     add_to_queue: "대기열에 추가",
+    play_next: "다음에 재생",
     add_album_to_queue: "앨범을 대기열에 추가",
     add_artist_tracks_to_queue: "아티스트의 트랙을 대기열에 추가",
     full_albums_tooltip: "일부 앨범에는 이 아티스트가 참여한 곡만 표시됩니다. 켜면 다른 아티스트의 곡을 포함해 해당 앨범 전체를 표시합니다.",

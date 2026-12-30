@@ -26,6 +26,7 @@ pub static IT: Strings = lang! {
     add_to_playlist: "Aggiungi alla playlist",
     remove_from_playlist: "Rimuovi dalla playlist",
     add_to_queue: "Aggiungi alla coda",
+    play_next: "Riproduci dopo",
     add_album_to_queue: "Aggiungi album alla coda",
     add_artist_tracks_to_queue: "Aggiungi i brani dell'artista alla coda",
     full_albums_tooltip: "Alcuni album mostrano solo i brani a cui ha partecipato questo artista. Attiva per mostrare quegli album per intero, inclusi i brani di altri artisti.",

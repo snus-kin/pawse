@@ -453,6 +453,33 @@ impl PlaybackQueue {
         }
     }
 
+    /// Queues `tracks`, in order, straight after the current one. With nothing
+    /// current they go on the end.
+    pub fn insert_next(&mut self, tracks: Vec<Rc<Track>>, deduplicate: bool) {
+        let current = self.current_entry().map(|t| t.id);
+        let mut at = self
+            .current_index
+            .map_or(self.tracks.len(), |i| (i + 1).min(self.tracks.len()));
+        let mut original_at = self.original_order.as_ref().map(|original| {
+            original
+                .iter()
+                .position(|t| Some(t.id) == current)
+                .map_or(original.len(), |i| i + 1)
+        });
+        for track in tracks {
+            if !track.available || (deduplicate && self.tracks.iter().any(|t| t.id == track.id)) {
+                continue;
+            }
+            if let (Some(original), Some(i)) = (&mut self.original_order, &mut original_at) {
+                original.insert(*i, track.clone());
+                *i += 1;
+            }
+            self.tracks.insert(at, track);
+            at += 1;
+            self.custom = true;
+        }
+    }
+
     pub fn remove_track_at(&mut self, index: usize) -> RemoveOutcome {
         if index >= self.tracks.len() {
             return RemoveOutcome::Unaffected;
@@ -749,7 +776,7 @@ mod tests {
         assert_eq!(queue.snapshot().played_tail(5), vec![2, 3]);
     }
 
-    fn track(id: i64, path: &str) -> Rc<Track> {
+    pub(super) fn track(id: i64, path: &str) -> Rc<Track> {
         Rc::new(Track {
             id,
             path: path.to_string(),
@@ -1563,5 +1590,18 @@ mod tests {
 
         q.set_shuffle(false);
         assert_eq!(ids(&q), vec![1, 2, 3, 4, 100, 101]);
+    }
+
+    #[test]
+    fn insert_next_keeps_order_after_the_current_track() {
+        let track = |id| super::tests::track(id, &format!("/{id}.flac"));
+        let mut queue = PlaybackQueue::new();
+        queue.set_tracks_and_play_at(vec![track(1), track(2)], 0, QueueSource::Unknown);
+        queue.insert_next(vec![track(3), track(4)], false);
+        assert_eq!(
+            queue.tracks_vec().iter().map(|t| t.id).collect::<Vec<_>>(),
+            [1, 3, 4, 2]
+        );
+        assert_eq!(queue.current_index(), Some(0));
     }
 }

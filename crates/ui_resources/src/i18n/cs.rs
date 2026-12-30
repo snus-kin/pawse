@@ -26,6 +26,7 @@ pub static CS: Strings = lang! {
     add_to_playlist: "Přidat do playlistu",
     remove_from_playlist: "Odebrat z playlistu",
     add_to_queue: "Přidat do fronty",
+    play_next: "Přehrát jako další",
     add_album_to_queue: "Přidat album do fronty",
     add_artist_tracks_to_queue: "Přidat skladby umělce do fronty",
     full_albums_tooltip: "Některá alba zobrazují jen skladby, na kterých se tento interpret podílel. Zapnutím zobrazíte tato alba celá, včetně skladeb jiných interpretů.",

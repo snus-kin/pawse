@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
+use crate::library_views::item_menu::{MenuTarget, item_menu};
 use gpui::{
     AnyElement, Context, ElementId, Hsla, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, RenderImage, StatefulInteractiveElement, Styled, StyledImage, div, img,
     prelude::FluentBuilder, px,
 };
+use gpui_component::menu::ContextMenuExt;
 use gpui_component::{h_flex, v_flex};
 use ui_components::cover_thumb::{artist_tile, cover_tile};
 
@@ -226,6 +228,7 @@ fn grid_tile(
     cx: &mut Context<ArtistsView>,
 ) -> AnyElement {
     let row = &view.rows[ix];
+    let target = MenuTarget::Artist(row.summary.id);
     v_flex()
         .w(px(p.tile_width))
         .flex_shrink_0()
@@ -264,6 +267,7 @@ fn grid_tile(
                 });
             }
         }))
+        .context_menu(move |menu, _, _| item_menu(menu, target))
         .into_any_element()
 }
 

@@ -26,6 +26,7 @@ pub static TH: Strings = lang! {
     add_to_playlist: "เพิ่มลงเพลย์ลิสต์",
     remove_from_playlist: "นำออกจากเพลย์ลิสต์",
     add_to_queue: "เพิ่มลงคิว",
+    play_next: "เล่นถัดไป",
     add_album_to_queue: "เพิ่มอัลบั้มลงคิว",
     add_artist_tracks_to_queue: "เพิ่มเพลงของศิลปินลงคิว",
     full_albums_tooltip: "บางอัลบั้มแสดงเฉพาะเพลงที่ศิลปินนี้ร่วมแสดง เปิดใช้เพื่อแสดงอัลบั้มเหล่านั้นแบบเต็ม รวมถึงเพลงของศิลปินอื่นด้วย",

@@ -1,3 +1,5 @@
+use crate::library_views::item_menu::{MenuTarget, item_menu};
+use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -567,6 +569,7 @@ fn artist_row(
     cx: &mut Context<ArtistsView>,
 ) -> AnyElement {
     let row = &view.rows[row_ix];
+    let target = MenuTarget::Artist(row.summary.id);
     let picture = if view.show_photos {
         let photo = if row.is_no_metadata() {
             None
@@ -613,5 +616,6 @@ fn artist_row(
                 });
             }
         }))
+        .context_menu(move |menu, _, _| item_menu(menu, target))
         .into_any_element()
 }
