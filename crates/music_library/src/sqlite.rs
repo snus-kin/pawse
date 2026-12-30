@@ -472,8 +472,39 @@ fn release_clusters(pieces: Vec<AlbumPiece>) -> Vec<(Release, Vec<i64>)> {
         .collect()
 }
 
-fn release_groups(pieces: Vec<AlbumPiece>) -> std::collections::BTreeMap<ReleasePart, Vec<i64>> {
+/// A collaboration is often tagged "X" on some tracks and "X & Y" on others. Those name
+/// the same release, so give such artists one shared key before telling albums apart.
+fn merge_credited_artists(pieces: &mut [AlbumPiece]) {
+    use crate::album_artists::is_credit_of;
+    let mut keys: Vec<String> = pieces.iter().filter_map(|p| p.artist.clone()).collect();
+    keys.sort();
+    keys.dedup();
+    let mut root: Vec<usize> = (0..keys.len()).collect();
+    for i in 0..keys.len() {
+        for j in 0..i {
+            if is_credit_of(&keys[j], &keys[i]) || is_credit_of(&keys[i], &keys[j]) {
+                let (a, b) = (root[i], root[j]);
+                let keep = a.min(b);
+                for r in root.iter_mut().filter(|r| **r == a || **r == b) {
+                    *r = keep;
+                }
+            }
+        }
+    }
+    for piece in pieces {
+        if let Some(artist) = &mut piece.artist
+            && let Some(at) = keys.iter().position(|k| k == artist)
+        {
+            *artist = keys[root[at]].clone();
+        }
+    }
+}
+
+fn release_groups(
+    mut pieces: Vec<AlbumPiece>,
+) -> std::collections::BTreeMap<ReleasePart, Vec<i64>> {
     use std::collections::{BTreeMap, HashSet};
+    merge_credited_artists(&mut pieces);
     let artists: HashSet<&str> = pieces.iter().filter_map(|p| p.artist.as_deref()).collect();
     let by_artist = artists.len() > 1;
     let mut artist_groups: BTreeMap<Option<Option<String>>, Vec<AlbumPiece>> = BTreeMap::new();
@@ -3104,7 +3135,7 @@ impl LibraryRepository for SqliteLibrary {
              JOIN u ON u.track_id = t.id \
              LEFT JOIN albums al ON al.id = t.album_id \
              WHERE u.artist_id = ?1 \
-             ORDER BY COALESCE(al.year, 0), al.title COLLATE NOCASE, t.disc_number, t.track_number, t.title",
+             ORDER BY COALESCE(al.year, 0), al.title COLLATE NOCASE, t.album_id, t.disc_number, t.track_number, t.title",
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map([artist_id], map_track_row)?;

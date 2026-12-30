@@ -7088,6 +7088,31 @@ mod tests {
     }
 
     #[test]
+    fn a_collaboration_tagged_x_and_x_with_y_stays_one_album() {
+        let (lib, _path) = create_test_db();
+        let track = |path: &str, n: u32, album_artist: &str| {
+            let mut t = scan_track(path, path);
+            t.artist_names = vec![album_artist.into()];
+            t.album_artist_names = vec![album_artist.into()];
+            t.album_title = Some("Duo".into());
+            t.track_number = Some(n);
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track("/m/1.flac", 1, "Yan Jun"),
+                track("/m/2.flac", 2, "Yan Jun & Eric Wong"),
+                track("/m/3.flac", 3, "Yan Jun & Eric Wong"),
+            ],
+        );
+        lib.regroup_albums().unwrap();
+        lib.resolve_album_artists().unwrap();
+        let albums = lib.albums().unwrap();
+        assert_eq!(albums.len(), 1, "{albums:?}");
+    }
+
+    #[test]
     fn various_spellings_share_one_artist_named_various_artists() {
         let (lib, _path) = create_test_db();
         let on = |path: &str, title: &str, album_artist: &str| {
