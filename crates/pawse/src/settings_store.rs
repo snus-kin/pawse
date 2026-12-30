@@ -396,10 +396,22 @@ pub enum AlbumsSort {
     Artist,
     Title,
     Year,
+    Added,
+    Modified,
+    Played,
+    Plays,
 }
 
 impl AlbumsSort {
-    pub const ALL: [AlbumsSort; 3] = [AlbumsSort::Artist, AlbumsSort::Title, AlbumsSort::Year];
+    pub const ALL: [AlbumsSort; 7] = [
+        AlbumsSort::Artist,
+        AlbumsSort::Title,
+        AlbumsSort::Year,
+        AlbumsSort::Added,
+        AlbumsSort::Modified,
+        AlbumsSort::Played,
+        AlbumsSort::Plays,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -408,13 +420,24 @@ pub enum ArtistsSort {
     #[default]
     Name,
     Tracks,
+    Added,
+    Modified,
+    Played,
+    Plays,
 }
 
 impl ArtistsSort {
-    pub const ALL: [ArtistsSort; 2] = [ArtistsSort::Name, ArtistsSort::Tracks];
+    pub const ALL: [ArtistsSort; 6] = [
+        ArtistsSort::Name,
+        ArtistsSort::Tracks,
+        ArtistsSort::Added,
+        ArtistsSort::Modified,
+        ArtistsSort::Played,
+        ArtistsSort::Plays,
+    ];
 
     pub fn default_desc(self) -> bool {
-        self == ArtistsSort::Tracks
+        self != ArtistsSort::Name
     }
 }
 

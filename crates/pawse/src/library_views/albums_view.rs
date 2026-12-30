@@ -1,3 +1,4 @@
+use crate::library_views::activity::{self, ActivityKind};
 use crate::library_views::item_menu::{MenuTarget, item_menu};
 use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
@@ -184,6 +185,8 @@ const ARTIST_COLUMN_WIDTH: f32 = 160.;
 pub struct AlbumsView {
     pub(super) albums_all: Vec<music_library::AlbumSummary>,
     keys: Vec<AlbumKey>,
+    activity_for: Option<ActivityKind>,
+    activity_task: Option<Task<()>>,
     search_entries: Vec<music_library::AlbumSearchEntry>,
     id_to_ix: HashMap<i64, usize>,
     genres_map: HashMap<i64, Vec<String>>,
@@ -282,6 +285,8 @@ impl AlbumsView {
         let mut this = Self {
             albums_all,
             keys,
+            activity_for: None,
+            activity_task: None,
             search_entries,
             genres_map,
             sound_map: HashMap::new(),
@@ -368,6 +373,7 @@ impl AlbumsView {
                 this.search_entries = search_entries;
                 this.genres_map = genres_map;
                 this.keys = this.albums_all.iter().map(AlbumKey::of).collect();
+                this.activity_for = None;
                 this.id_to_ix = Self::id_index(&this.albums_all);
                 this.recompute_visible(cx);
                 this.reload_sound_genres(cx);
@@ -400,7 +406,34 @@ impl AlbumsView {
         }));
     }
 
+    /// Fills in the dates and counts if the sort goes by them, then sorts again.
+    fn load_activity(&mut self, cx: &mut Context<Self>) {
+        let Some(kind) = self.prefs.sort.activity() else {
+            // Read afresh the next time such a sort is picked.
+            (self.activity_for, self.activity_task) = (None, None);
+            return;
+        };
+        if self.activity_for == Some(kind) {
+            return;
+        }
+        self.activity_for = Some(kind);
+        let repo = cx.global::<Services>().library.repo();
+        let load = cx.background_spawn(async move { activity::albums(repo.as_ref(), kind) });
+        self.activity_task = Some(cx.spawn(async move |this, cx| {
+            let found = load.await;
+            this.update(cx, |this, cx| {
+                for (key, item) in this.keys.iter_mut().zip(&this.albums_all) {
+                    key.activity = found.get(&item.id).copied().unwrap_or_default();
+                }
+                this.recompute_visible(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn recompute_visible(&mut self, cx: &mut Context<Self>) {
+        self.load_activity(cx);
         let prefs = self.prefs;
         let order: Vec<usize> = if self.filter.is_empty() {
             view_order::order_albums(&self.keys, prefs.sort, prefs.desc)
@@ -417,11 +450,12 @@ impl AlbumsView {
             .collect()
         };
 
-        self.sections = if self.filter.is_empty() && prefs.grouped {
-            view_order::sections(&order, |ix| self.keys[ix].section(prefs.sort))
-        } else {
-            Vec::new()
-        };
+        self.sections =
+            if self.filter.is_empty() && prefs.grouped && prefs.sort.activity().is_none() {
+                view_order::sections(&order, |ix| self.keys[ix].section(prefs.sort))
+            } else {
+                Vec::new()
+            };
         self.section_labels = self.sections.iter().map(|s| s.key.label()).collect();
 
         let services = cx.global::<Services>();

@@ -17,8 +17,8 @@ pub use models::{
     ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges, GenreSort, GenreSummary,
     LocalFolder, NewTrack, PlayStats, PlayTally, Playlist, PlaylistSummary, RecentPlay,
     RemoteCover, RemoteSong, RemoteSource, RemoteSyncReport, ScanLyrics, ScanTrack, ServerGain,
-    SoundGenres, SourceSummary, StoredLoudness, StoredLyrics, Track, TrackAnalysis, TrackListing,
-    lyrics_source,
+    SoundGenres, SourceSummary, StoredLoudness, StoredLyrics, Track, TrackActivity, TrackAnalysis,
+    TrackListing, lyrics_source,
 };
 pub use repository::{LibraryRepository, ScanWrite};
 pub use sqlite::{SqliteLibrary, clean_album_title, compute_sort_name, sha256_hex};
@@ -5138,6 +5138,24 @@ mod tests {
         let mut genres = lib.album_genres(album_id).unwrap();
         genres.sort();
         genres
+    }
+
+    #[test]
+    fn activity_lists_every_track_with_its_artists() {
+        let (lib, _path) = create_test_db();
+        let artist = lib.upsert_artist("Alpha").unwrap();
+        let album = lib.upsert_album("One", None, None).unwrap();
+        let track = insert_album_track(&lib, "/a.flac", Some(album), Some(1), &[(artist, 0)]);
+
+        let rows = lib.track_activity().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].track_id, rows[0].album_id), (track, Some(album)));
+        assert!(rows[0].added > 0);
+        assert_eq!((rows[0].last_played, rows[0].plays), (0, 0));
+        for grouping in [ArtistGrouping::TrackArtist, ArtistGrouping::AlbumArtist] {
+            lib.resolve_album_artists().unwrap();
+            assert_eq!(lib.artist_track_ids(grouping).unwrap(), [(artist, track)]);
+        }
     }
 
     #[test]
