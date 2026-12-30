@@ -172,24 +172,26 @@ impl FullCoverSource {
         self.remote.is_some()
     }
 
+    /// The cover as stored at its source, undecoded.
+    pub(crate) fn bytes(self, track_path: Option<String>, cx: &App) -> Task<Option<Vec<u8>>> {
+        let Self { source, remote } = self;
+        let is_remote = remote.is_some();
+        let media = cx.global::<Services>().remote_media.clone();
+        let load = move || fetch_bytes(remote, source, &media, track_path.as_deref());
+        if is_remote {
+            cx.background_executor().spawn(net_runtime::unblock(load))
+        } else {
+            cx.background_executor().spawn(async move { load() })
+        }
+    }
+
     pub(crate) fn load(self, track_path: Option<String>, cx: &App) -> Task<LoadedCover> {
         let Self { source, remote } = self;
         let is_remote = remote.is_some();
         let media = cx.global::<Services>().remote_media.clone();
         let renderer = cx.svg_renderer();
         let load = move || {
-            let fetched = remote.and_then(|(source_id, key)| {
-                media
-                    .cover(source_id, &key, REMOTE_COVER_MAX)
-                    .inspect_err(|e| log::warn!("cover view: server cover {key}: {e:?}"))
-                    .ok()
-            });
-            let bytes = match fetched {
-                Some(bytes) => bytes,
-                None => {
-                    music_indexer::metadata::load_cover_from_source(source, track_path.as_deref())?
-                }
-            };
+            let bytes = fetch_bytes(remote, source, &media, track_path.as_deref())?;
             let format = sniff_image_format(&bytes)?;
             let aspect = image_aspect(&bytes);
             let image = match crate::cover_art_cache::decode_transparent(&bytes) {
@@ -205,6 +207,24 @@ impl FullCoverSource {
         } else {
             cx.background_executor().spawn(async move { load() })
         }
+    }
+}
+
+fn fetch_bytes(
+    remote: Option<(i64, String)>,
+    source: Option<(String, bool)>,
+    media: &crate::remote_media::RemoteMedia,
+    track_path: Option<&str>,
+) -> Option<Vec<u8>> {
+    let fetched = remote.and_then(|(source_id, key)| {
+        media
+            .cover(source_id, &key, REMOTE_COVER_MAX)
+            .inspect_err(|e| log::warn!("cover view: server cover {key}: {e:?}"))
+            .ok()
+    });
+    match fetched {
+        Some(bytes) => Some(bytes),
+        None => music_indexer::metadata::load_cover_from_source(source, track_path),
     }
 }
 

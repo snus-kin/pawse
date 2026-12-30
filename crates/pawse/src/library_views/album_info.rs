@@ -7,7 +7,7 @@ use gpui::{
     RenderImage, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Window,
     canvas, div, px,
 };
-use gpui_component::{h_flex, tooltip::Tooltip, v_flex};
+use gpui_component::{h_flex, menu::ContextMenuExt, tooltip::Tooltip, v_flex};
 
 use crate::theme_colors::Colors;
 use ui_components::cover_thumb::cover_tile;
@@ -17,7 +17,10 @@ use crate::now_playing::NavigateToArtistRequested;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
 use crate::similar_tracks::genres;
-use crate::track_list::{add_album_to_queue_button, move_to_local_button, save_to_cache_button};
+use crate::track_list::{
+    add_album_to_queue_button, move_to_local_button, play_album_button, play_album_next_button,
+    save_to_cache_button,
+};
 
 const COVER_SIZE: f32 = 150.;
 const TEXT_MIN_WIDTH: f32 = 180.;
@@ -365,13 +368,28 @@ impl Render for AlbumInfo {
                     .gap_4()
                     .items_start()
                     .child(probe)
-                    .child(cover_tile(
-                        self.cover.as_ref(),
-                        COVER_SIZE,
-                        6.,
-                        Colors::secondary(cx),
-                        muted_fg,
-                    ))
+                    .child(
+                        div()
+                            .id(("album_cover", album_id as u64))
+                            .when(self.cover.is_some(), |d| d.cursor_pointer())
+                            .on_click(move |_, window, cx| {
+                                crate::cover_actions::expand_album_cover(album_id, window, cx);
+                            })
+                            .context_menu(move |menu, _, _| {
+                                crate::cover_actions::cover_items(
+                                    menu,
+                                    crate::cover_actions::CoverSource::Album(album_id),
+                                    true,
+                                )
+                            })
+                            .child(cover_tile(
+                                self.cover.as_ref(),
+                                COVER_SIZE,
+                                6.,
+                                Colors::secondary(cx),
+                                muted_fg,
+                            )),
+                    )
                     .child(text),
             )
             .child(
@@ -391,6 +409,8 @@ impl Render for AlbumInfo {
                     )
                     .when_some(save_button, |el, button| el.child(button))
                     .when_some(export_button, |el, button| el.child(button))
+                    .child(play_album_button(album_id, 42., 26., cx))
+                    .child(play_album_next_button(album_id, 42., 26., cx))
                     .child(add_album_to_queue_button(album_id, 42., 26., cx)),
             )
     }

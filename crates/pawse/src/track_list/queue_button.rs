@@ -183,6 +183,52 @@ pub fn add_album_to_queue_button(
     })
 }
 
+pub fn play_album_button(
+    album_id: i64,
+    button_size: f32,
+    icon_size: f32,
+    cx: &App,
+) -> impl IntoElement {
+    row_icon_button(
+        ElementId::NamedInteger("play-album".into(), album_id as u64),
+        button_size,
+        "icons/play.svg",
+        icon_size,
+        Colors::muted_foreground(cx),
+        Colors::muted(cx),
+        false,
+    )
+    .tooltip(|window, cx| Tooltip::new(tr().play.clone()).build(window, cx))
+    .on_click(move |_, window, cx| {
+        cx.stop_propagation();
+        let tracks = cx.global::<Services>().library.tracks_for_album(album_id);
+        play_all(tracks.into_iter().map(Rc::new).collect(), window, cx);
+    })
+}
+
+pub fn play_album_next_button(
+    album_id: i64,
+    button_size: f32,
+    icon_size: f32,
+    cx: &App,
+) -> impl IntoElement {
+    row_icon_button(
+        ElementId::NamedInteger("play-album-next".into(), album_id as u64),
+        button_size,
+        "icons/next.svg",
+        icon_size,
+        Colors::muted_foreground(cx),
+        Colors::muted(cx),
+        false,
+    )
+    .tooltip(|window, cx| Tooltip::new(tr().play_next.clone()).build(window, cx))
+    .on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        let tracks = cx.global::<Services>().library.tracks_for_album(album_id);
+        play_tracks_next(tracks.into_iter().map(Rc::new).collect(), cx);
+    })
+}
+
 pub fn append_album_to_queue(album_id: i64, cx: &mut App) {
     let tracks = cx.global::<Services>().library.tracks_for_album(album_id);
     append_tracks_to_queue(tracks.into_iter().map(Rc::new).collect(), cx);

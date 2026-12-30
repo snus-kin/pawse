@@ -1,5 +1,5 @@
 use crate::library_views::activity::{self, ActivityKind};
-use crate::library_views::item_menu::{MenuTarget, item_menu};
+use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_actions, item_menu};
 use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -643,6 +643,8 @@ fn artist_row(
                 .text_color(p.muted_fg)
                 .child(row.count_label.clone()),
         )
+        .group(ACTIONS_GROUP)
+        .child(item_actions(target, cx))
         .id(ElementId::Integer(row.summary.id as u64))
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(row) = this.rows.get(row_ix) {

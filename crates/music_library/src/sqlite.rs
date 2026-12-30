@@ -5360,7 +5360,7 @@ impl ScanWrite for ScanSession {
     ) -> Result<()> {
         if !self.cover_cache.contains_key(hash) {
             self.begin()?;
-            upsert_cover(&self.conn, hash, &small, &large, &source_path, embedded)?;
+            upsert_cover(&self.conn, hash, &small, &large, source_path, embedded)?;
             let id: i64 =
                 self.conn
                     .query_row("SELECT id FROM cover_art WHERE hash = ?1", [hash], |row| {

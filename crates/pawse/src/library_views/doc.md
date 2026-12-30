@@ -276,3 +276,8 @@ Owner's calls; ask before changing.
 - No layout glyph on the menu trigger.
 - Album titles wrap (long titles are normal) up to three lines, not one truncated line.
 - A narrow album header puts the text under a full-size cover, not beside a smaller one.
+
+## Covers and quick actions
+
+- `item_menu.rs` — the right-click menu of an album or artist (an album's also has the cover items of `cover_actions.rs`: expand, copy, save) and `item_actions`, the play / play next / queue buttons that appear while a grid tile or list row is hovered (`ACTIONS_GROUP` names the hover group on the row; `tile_actions` lays them over the picture).
+- The album header (`album_info.rs`) has the same three as always-visible buttons; its cover opens the expanded view on click.

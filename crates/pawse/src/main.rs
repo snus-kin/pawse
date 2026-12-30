@@ -19,6 +19,7 @@ pub mod bit_perfect_info;
 pub mod cache_fill;
 pub mod cache_settings;
 pub mod cast;
+pub mod cover_actions;
 pub mod cover_art_cache;
 pub mod cover_backdrop;
 pub mod cover_mode_view;

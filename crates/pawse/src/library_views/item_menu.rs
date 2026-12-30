@@ -2,13 +2,21 @@
 
 use std::rc::Rc;
 
-use gpui::App;
+use gpui::{
+    App, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px, svg,
+};
+use gpui_component::h_flex;
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
+use gpui_component::tooltip::Tooltip;
 use music_library::Track;
 
+use crate::cover_actions::{CoverSource, cover_items};
+use crate::library_views::cover_grid::TILE_PAD;
 use crate::localization::tr;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
+use crate::theme_colors::Colors;
 use crate::track_list::{append_tracks_to_queue, play_all, play_tracks_next};
 
 #[derive(Clone, Copy)]
@@ -31,17 +39,108 @@ impl MenuTarget {
     }
 }
 
+impl MenuTarget {
+    fn key(self) -> (&'static str, u64) {
+        match self {
+            MenuTarget::Album(id) => ("album", id as u64),
+            MenuTarget::Artist(id) => ("artist", id as u64),
+        }
+    }
+}
+
+/// The parent of [`item_actions`] names this group, so the buttons show while it is hovered.
+pub const ACTIONS_GROUP: &str = "item-actions";
+
+const ACTION_SIZE: f32 = 26.;
+
+fn action_button(
+    id: ElementId,
+    icon: &'static str,
+    tip: SharedString,
+    cx: &App,
+    run: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let (bg, fg, hover) = (
+        Colors::background(cx).opacity(0.85),
+        Colors::foreground(cx),
+        Colors::accent(cx),
+    );
+    div()
+        .id(id)
+        .size(px(ACTION_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(bg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            run(window, cx);
+        })
+        .child(svg().path(icon).size(px(14.)).text_color(fg))
+}
+
+/// Play, play next and queue buttons, hidden until the row or tile around them is hovered.
+pub fn item_actions(target: MenuTarget, cx: &App) -> impl IntoElement {
+    let (kind, key) = target.key();
+    let id = |name: &'static str| ElementId::NamedInteger(format!("{kind}-{name}").into(), key);
+    h_flex()
+        .gap_1()
+        .flex_shrink_0()
+        .opacity(0.)
+        .group_hover(ACTIONS_GROUP, |s| s.opacity(1.))
+        .child(action_button(
+            id("play"),
+            "icons/play.svg",
+            tr().play.clone(),
+            cx,
+            move |window, cx| play_all(target.tracks(cx), window, cx),
+        ))
+        .child(action_button(
+            id("play-next"),
+            "icons/next.svg",
+            tr().play_next.clone(),
+            cx,
+            move |_, cx| play_tracks_next(target.tracks(cx), cx),
+        ))
+        .child(action_button(
+            id("queue"),
+            "icons/add-queue.svg",
+            tr().add_to_queue.clone(),
+            cx,
+            move |_, cx| append_tracks_to_queue(target.tracks(cx), cx),
+        ))
+}
+
+/// [`item_actions`] laid over the bottom right corner of a tile's picture.
+pub fn tile_actions(target: MenuTarget, picture_height: f32, cx: &App) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(TILE_PAD + picture_height - ACTION_SIZE - 6.))
+        .right(px(TILE_PAD + 6.))
+        .child(item_actions(target, cx))
+}
+
 pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
-    menu.item(
-        PopupMenuItem::new(tr().play.clone())
-            .on_click(move |_, window, cx| play_all(target.tracks(cx), window, cx)),
-    )
-    .item(
-        PopupMenuItem::new(tr().play_next.clone())
-            .on_click(move |_, _, cx| play_tracks_next(target.tracks(cx), cx)),
-    )
-    .item(
-        PopupMenuItem::new(tr().add_to_queue.clone())
-            .on_click(move |_, _, cx| append_tracks_to_queue(target.tracks(cx), cx)),
-    )
+    let menu = menu
+        .item(
+            PopupMenuItem::new(tr().play.clone())
+                .on_click(move |_, window, cx| play_all(target.tracks(cx), window, cx)),
+        )
+        .item(
+            PopupMenuItem::new(tr().play_next.clone())
+                .on_click(move |_, _, cx| play_tracks_next(target.tracks(cx), cx)),
+        )
+        .item(
+            PopupMenuItem::new(tr().add_to_queue.clone())
+                .on_click(move |_, _, cx| append_tracks_to_queue(target.tracks(cx), cx)),
+        );
+    match target {
+        MenuTarget::Album(id) => cover_items(menu.separator(), CoverSource::Album(id), true),
+        MenuTarget::Artist(_) => menu,
+    }
 }

@@ -1,5 +1,5 @@
 use crate::library_views::activity::{self, ActivityKind};
-use crate::library_views::item_menu::{MenuTarget, item_menu};
+use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_actions, item_menu};
 use gpui_component::menu::ContextMenuExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -755,6 +755,8 @@ fn album_row(
     }
 
     container
+        .group(ACTIONS_GROUP)
+        .child(item_actions(target, cx))
         .id(ElementId::Integer(row.id as u64))
         .on_click(cx.listener(move |this, _, _, cx| {
             cx.emit(AlbumSelectedEvent {
