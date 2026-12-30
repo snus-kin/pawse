@@ -28,8 +28,8 @@ use crate::cover_skin::CoverSkin;
 use crate::cover_volume::CoverVolume;
 use crate::footer::{Footer, OpenSleepTimerEvent, ToggleLyricsEvent, ToggleQueueEvent};
 use crate::keyboard_shortcuts::{
-    ExitCoverMode, FocusSearch, NextTrack, PlayPause, PreviousTrack, SeekBackward, SeekForward,
-    VolumeDown, VolumeUp,
+    ExitCoverMode, FocusSearch, NextTrack, OpenPreferences, PlayPause, PreviousTrack, SeekBackward,
+    SeekForward, VolumeDown, VolumeUp,
 };
 use crate::library_service::LibraryEvent;
 use crate::library_views::library_view::{LibraryRootTab, LibraryView, LibraryViewEvent};
@@ -98,10 +98,8 @@ pub struct MainView {
     is_drilled_in: bool,
     current_tab: LibraryRootTab,
     view_menu_tab: Option<ViewMenuTab>,
+    /// The settings modal, over whichever view is showing.
     show_settings: bool,
-    /// Whether Settings or Tools were opened from Cover view, for Back.
-    return_to_cover: bool,
-    show_tools: bool,
     tools_view: Entity<crate::tools::ToolsView>,
     cover_mode: bool,
     cover_mode_view: Entity<CoverModeView>,
@@ -502,7 +500,7 @@ impl MainView {
             &footer,
             window,
             |this, _, _: &OpenSleepTimerEvent, window, cx| {
-                this.open_tools_page(crate::tools::TIMER_PAGE, window, cx);
+                this.open_tool(crate::tools::TIMER_PAGE, window, cx);
             },
         );
 
@@ -512,7 +510,7 @@ impl MainView {
         let footer_album_subscription = cx.subscribe(&footer, {
             let library_view = library_view.clone();
             move |this, _, event: &NavigateToAlbumRequested, cx| {
-                this.close_screens();
+                this.show_settings = false;
                 this.set_cover_mode(false, cx);
                 library_view.update(cx, |view, cx| {
                     view.navigate_to_album(event.album_id, cx);
@@ -523,7 +521,7 @@ impl MainView {
         let footer_artist_subscription = cx.subscribe(&footer, {
             let library_view = library_view.clone();
             move |this, _, event: &NavigateToArtistRequested, cx| {
-                this.close_screens();
+                this.show_settings = false;
                 this.set_cover_mode(false, cx);
                 library_view.update(cx, |view, cx| {
                     view.navigate_to_artist(event.artist_id, event.track_id, cx);
@@ -712,6 +710,9 @@ impl MainView {
         })
         .detach();
 
+        let tools_view =
+            cx.new(|cx| crate::tools::ToolsView::new(sleep_timer_controls.clone(), window, cx));
+
         let mut view = Self {
             library_view,
             footer,
@@ -722,10 +723,7 @@ impl MainView {
             current_tab: LibraryRootTab::Home,
             view_menu_tab,
             show_settings: false,
-            return_to_cover: false,
-            show_tools: false,
-            tools_view: cx
-                .new(|cx| crate::tools::ToolsView::new(sleep_timer_controls.clone(), window, cx)),
+            tools_view: tools_view.clone(),
             cover_mode: false,
             cover_mode_view,
             os_fullscreen: false,
@@ -757,12 +755,12 @@ impl MainView {
             _window_blur_opacity_slider: window_blur_opacity_slider,
             _window_blur_opacity_slider_observe: window_blur_opacity_slider_observe,
             _window_blur_opacity_slider_subscription: window_blur_opacity_slider_subscription,
-            settings_screen: cx.new(|_| crate::settings_view::SettingsScreen::new(settings_pages)),
+            settings_screen: cx.new(|cx| {
+                crate::settings_view::SettingsScreen::new(settings_pages, tools_view, cx)
+            }),
             _screens_observe: cx.observe_self(|this, cx| {
                 if this.show_settings {
                     this.settings_screen.update(cx, |_, cx| cx.notify());
-                } else if this.show_tools {
-                    this.tools_view.update(cx, |_, cx| cx.notify());
                 }
             }),
             search_input,
@@ -902,54 +900,83 @@ impl MainView {
     fn open_settings_at(
         &mut self,
         page_ix: usize,
-        anchor: Option<gpui::SharedString>,
+        anchor: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remember_origin();
-        self.leave_overlays(window, cx);
-        self.show_tools = false;
+        let tab = self.settings_screen.read(cx).tab_of(page_ix, anchor);
+        self.open_tab(tab, window, cx);
+    }
+
+    fn open_tool(&mut self, tool_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.settings_screen.read(cx).tool_tab(tool_ix);
+        self.open_tab(tab, window, cx);
+    }
+
+    fn open_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.show_settings = true;
+        window.focus(&self.focus_handle, cx);
         self.settings_screen
-            .update(cx, |screen, _| screen.show(page_ix, anchor));
+            .update(cx, |screen, cx| screen.show(tab, cx));
         self.library_sources
             .update(cx, |sources, cx| sources.refresh_cache(cx));
         cx.notify();
     }
 
-    fn open_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.remember_origin();
-        self.leave_overlays(window, cx);
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_settings = false;
-        self.show_tools = true;
+        // A field inside the modal may have held the focus.
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
-    fn open_tools_page(&mut self, page_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_tools(window, cx);
-        self.tools_view
-            .update(cx, |view, cx| view.show_page(page_ix, cx));
-    }
-
-    /// Moving between Settings and Tools keeps the view they were opened from.
-    fn remember_origin(&mut self) {
-        if !self.show_settings && !self.show_tools {
-            self.return_to_cover = self.cover_mode;
+    fn on_open_preferences(
+        &mut self,
+        _: &OpenPreferences,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.show_settings {
+            self.close_settings(window, cx);
+        } else {
+            let tab = self.settings_screen.read(cx).tab();
+            self.open_tab(tab, window, cx);
         }
     }
 
-    /// Back from Settings or Tools to whatever was on screen before them.
-    fn leave_screens(&mut self, cx: &mut Context<Self>) {
-        self.close_screens();
-        if std::mem::take(&mut self.return_to_cover) {
-            self.set_cover_mode(true, cx);
-        }
-        cx.notify();
-    }
-
-    fn close_screens(&mut self) {
-        self.show_settings = false;
-        self.show_tools = false;
+    fn settings_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("settings-backdrop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::black().opacity(0.5))
+            .key_context(crate::keyboard_shortcuts::CONTEXT)
+            .occlude()
+            .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
+            .child(
+                div()
+                    .id("settings-modal")
+                    .w(gpui::relative(0.92))
+                    .max_w(px(1040.))
+                    .h(gpui::relative(0.86))
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(Colors::secondary(cx))
+                    .bg(Colors::background(cx))
+                    .shadow_lg()
+                    .occlude()
+                    // A click inside must not reach the backdrop.
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(self.settings_screen.clone()),
+            )
     }
 
     fn leave_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -958,7 +985,7 @@ impl MainView {
     }
 
     fn toggle_cover_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_screens();
+        self.show_settings = false;
         self.clear_search(window, cx);
         self.set_cover_mode(!self.cover_mode, cx);
     }
@@ -1033,9 +1060,7 @@ impl MainView {
     ) {
         self.open_settings_at(
             self.settings_screen.read(cx).pages().scrobbling,
-            Some(gpui::SharedString::from(
-                crate::scrobble_settings::MEDIA_SERVERS_ANCHOR,
-            )),
+            Some(crate::scrobble_settings::MEDIA_SERVERS_ANCHOR),
             window,
             cx,
         );
@@ -1049,9 +1074,7 @@ impl MainView {
     ) {
         self.open_settings_at(
             self.settings_screen.read(cx).pages().general,
-            Some(gpui::SharedString::from(
-                crate::sleep_timer::settings::SETTINGS_ANCHOR,
-            )),
+            Some(crate::sleep_timer::settings::SETTINGS_ANCHOR),
             window,
             cx,
         );
@@ -1063,14 +1086,15 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_tools(window, cx);
-        self.tools_view
-            .update(cx, |view, cx| view.show_ai_playlist(cx));
+        let tool = self
+            .tools_view
+            .update(cx, |view, cx| view.prefer_playlist(cx));
+        self.open_tool(tool, window, cx);
     }
 
     fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
         // The search field is only in the header of the library.
-        if self.cover_mode || self.show_settings || self.show_tools {
+        if self.cover_mode || self.show_settings {
             cx.propagate();
             return;
         }
@@ -1084,8 +1108,15 @@ impl MainView {
             .update(cx, |input, cx| input.focus(window, cx));
     }
 
-    fn on_exit_cover_mode(&mut self, _: &ExitCoverMode, _: &mut Window, cx: &mut Context<Self>) {
-        if self.cover_mode {
+    fn on_exit_cover_mode(
+        &mut self,
+        _: &ExitCoverMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.show_settings {
+            self.close_settings(window, cx);
+        } else if self.cover_mode {
             self.set_cover_mode(false, cx);
         } else {
             cx.propagate();
@@ -1097,8 +1128,6 @@ impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity_id = cx.entity_id();
         let show_settings = self.show_settings;
-        let show_tools = self.show_tools;
-        let show_screen = show_settings || show_tools;
         let cover_mode = self.cover_mode;
         if cover_mode {
             let (lyrics, queue) = (self.show_lyrics, self.show_queue);
@@ -1119,7 +1148,7 @@ impl Render for MainView {
         let title_bar = Colors::title_bar(cx);
         let background = Colors::background(cx);
         let blur = cx.global::<SettingsStore>().blur_background();
-        let backdrop = (!show_screen && (cover_mode || blur == BlurBackground::AllViews))
+        let backdrop = (cover_mode || blur == BlurBackground::AllViews)
             .then(|| self.cover_backdrop.read(cx).frame())
             .flatten();
         let has_backdrop = backdrop.is_some();
@@ -1189,8 +1218,6 @@ impl Render for MainView {
             title_bar,
             veil,
             scale,
-            show_settings,
-            show_tools,
             cover_mode,
             is_drilled_in: self.is_drilled_in,
             current_tab: self.current_tab,
@@ -1230,6 +1257,7 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_play_pause))
             .on_action(cx.listener(Self::on_exit_cover_mode))
             .on_action(cx.listener(Self::on_focus_search))
+            .on_action(cx.listener(Self::on_open_preferences))
             .on_action(cx.listener(Self::on_open_scrobbling_settings))
             .on_action(cx.listener(Self::on_open_sleep_timer_settings))
             .on_action(cx.listener(Self::on_open_ai_playlist))
@@ -1326,10 +1354,6 @@ impl Render for MainView {
                     .when_some(area_strip, |d, strip| d.child(strip.layer()))
                     .child(if cover_mode {
                         self.cover_mode_view.clone().into_any_element()
-                    } else if show_settings {
-                        crate::view_cache::full(&self.settings_screen)
-                    } else if show_tools {
-                        crate::view_cache::full(&self.tools_view)
                     } else {
                         crate::view_cache::full(&self.library_view)
                     })
@@ -1467,6 +1491,7 @@ impl Render for MainView {
                 .absolute()
                 .size_full()
             })
+            .when(show_settings, |d| d.child(self.settings_modal(cx)))
             .child(self.playlist_popup.clone())
     }
 }

@@ -16,6 +16,9 @@ use crate::theme_colors::Colors;
 const TOP_PADDING: f32 = 12.;
 pub(super) const GRID_PAD_X: f32 = 16.;
 const TILE_MIN_WIDTH: f32 = 150.;
+/// Wide windows get bigger covers, up to what the 320 px thumbnails can carry.
+const TILE_MAX_MIN_WIDTH: f32 = 220.;
+const TILES_ON_A_WIDE_VIEW: f32 = 12.;
 pub(super) const TILE_GAP: f32 = 16.;
 pub(super) const TILE_PAD: f32 = 8.;
 pub(super) const TILE_TEXT_GAP: f32 = 4.;
@@ -37,8 +40,9 @@ pub(super) fn header_metrics(grid: bool) -> (f32, f32) {
 }
 
 pub(super) fn grid_metrics(width: f32) -> (usize, f32) {
+    let smallest = (width / TILES_ON_A_WIDE_VIEW).clamp(TILE_MIN_WIDTH, TILE_MAX_MIN_WIDTH);
     let avail = (width - 2. * GRID_PAD_X).max(1.);
-    let columns = (((avail + TILE_GAP) / (TILE_MIN_WIDTH + TILE_GAP)).floor() as usize).max(1);
+    let columns = (((avail + TILE_GAP) / (smallest + TILE_GAP)).floor() as usize).max(1);
     let tile_width = ((avail - (columns - 1) as f32 * TILE_GAP) / columns as f32).max(1.);
     (columns, tile_width)
 }

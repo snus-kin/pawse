@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Anchor, Animation, AnimationExt, App, AppContext, Context, Div, ElementId, EventEmitter,
-    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, ease_in_out, prelude::FluentBuilder, px,
+    Anchor, Animation, AnimationExt, App, AppContext, Bounds, Context, Div, ElementId,
+    EventEmitter, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, ease_in_out,
+    prelude::FluentBuilder, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::ContextMenuExt;
@@ -22,18 +23,19 @@ use crate::library_service::LibraryEvent;
 use crate::library_views::activity::{self, Activity, ActivityKind};
 use crate::library_views::albums_view::AlbumSelectedEvent;
 use crate::library_views::artists_view::ArtistSelectedEvent;
+use crate::library_views::cover_grid::{GRID_PAD_X, grid_metrics};
 use crate::library_views::item_menu::{MenuTarget, item_menu};
 use crate::services::Services;
 use crate::settings_store::{HomeSection, SettingsStore, notify_save_error};
 
-const TILE: f32 = 160.;
 const GAP: f32 = 16.;
 const PAD: f32 = 24.;
-/// The most tiles a closed row holds, and an opened one.
-const ROW: usize = 12;
-const MORE: usize = 60;
-/// A cover with its two lines of text.
-const TILE_HEIGHT: f32 = TILE + 48.;
+/// How many rows an opened section shows.
+const OPEN_ROWS: usize = 5;
+/// The pool that "Rediscover" draws from is at least this large.
+const POOL: usize = 48;
+/// The two lines of text under a cover.
+const TEXT_HEIGHT: f32 = 48.;
 const GROW: Duration = Duration::from_millis(320);
 /// How long since a play before an album is worth rediscovering.
 const FORGOTTEN_SECS: i64 = 60 * 24 * 60 * 60;
@@ -75,7 +77,7 @@ fn pick(
         HomeSection::Rediscover => {
             // A changing handful of the old favourites.
             newest(|a| a.plays, &mut picked);
-            picked.truncate(limit.max(ROW * 4));
+            picked.truncate(limit.max(POOL));
             picked.shuffle(&mut StdRng::seed_from_u64(seed));
         }
         _ => picked.shuffle(&mut StdRng::seed_from_u64(seed)),
@@ -102,6 +104,9 @@ pub(super) struct HomeView {
     history: Vec<Activity>,
     artists: Vec<ArtistSummary>,
     seed: u64,
+    /// The width the page was last laid out at.
+    width: f32,
+    tile: f32,
     /// Rows opened out: whether each still is, and a count that restarts its animation.
     opened: HashMap<HomeSection, (bool, u64)>,
     task: Option<Task<()>>,
@@ -130,6 +135,8 @@ impl HomeView {
             history: Vec::new(),
             artists: Vec::new(),
             seed: now() as u64,
+            width: 0.,
+            tile: 160.,
             opened: HashMap::new(),
             task: None,
             _subscriptions: subscriptions,
@@ -183,7 +190,8 @@ impl HomeView {
     /// One row of suggestions, which its heading opens out into a grid.
     fn section(&self, section: HomeSection, fit: usize, cx: &mut Context<Self>) -> Option<Div> {
         let state = self.opened.get(&section).copied();
-        let limit = if state.is_some() { MORE } else { fit };
+        let more = fit * OPEN_ROWS;
+        let limit = if state.is_some() { more } else { fit };
         let (tiles, total): (Vec<gpui::AnyElement>, usize) =
             if section == HomeSection::RandomArtists {
                 let mut order: Vec<usize> = (0..self.artists.len()).collect();
@@ -196,7 +204,7 @@ impl HomeView {
                     .collect();
                 (tiles, total)
             } else {
-                let mut picked = pick(section, &self.history, now(), self.seed, MORE);
+                let mut picked = pick(section, &self.history, now(), self.seed, more);
                 let total = picked.len();
                 picked.truncate(limit);
                 let tiles = picked
@@ -228,6 +236,7 @@ impl HomeView {
                     }))
             });
 
+        let height = self.tile + TEXT_HEIGHT;
         let grid = h_flex()
             .flex_wrap()
             .items_start()
@@ -235,10 +244,10 @@ impl HomeView {
             .overflow_hidden()
             .children(tiles);
         let grid = match state {
-            None => grid.max_h(px(TILE_HEIGHT)).into_any_element(),
+            None => grid.max_h(px(height)).into_any_element(),
             Some((open, turn)) => {
                 let rows = limit.min(total).div_ceil(fit) as f32;
-                let full = rows * TILE_HEIGHT + (rows - 1.) * GAP;
+                let full = rows * height + (rows - 1.) * GAP;
                 let length = if cx.reduce_motion() {
                     Duration::from_millis(1)
                 } else {
@@ -253,7 +262,7 @@ impl HomeView {
                         if open && delta >= 1. {
                             grid
                         } else {
-                            grid.max_h(px(TILE_HEIGHT + (full - TILE_HEIGHT) * shown))
+                            grid.max_h(px(height + (full - height) * shown))
                         }
                     },
                 )
@@ -329,15 +338,15 @@ impl HomeView {
         let theme = cx.theme();
         let (muted, muted_fg) = (theme.muted, theme.muted_foreground);
         v_flex()
-            .w(px(TILE))
-            .h(px(TILE_HEIGHT))
+            .w(px(self.tile))
+            .h(px(self.tile + TEXT_HEIGHT))
             .flex_shrink_0()
             .gap_1()
             .cursor_pointer()
             .child(cover_tile(
                 image.as_ref(),
-                TILE,
-                if round { TILE / 2. } else { 8. },
+                self.tile,
+                if round { self.tile / 2. } else { 8. },
                 muted,
                 muted_fg,
             ))
@@ -398,8 +407,13 @@ fn customise(cx: &App) -> Div {
 
 impl Render for HomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = f32::from(window.viewport_size().width) - PAD * 2.;
-        let fit = (((width + GAP) / (TILE + GAP)) as usize).clamp(1, ROW);
+        let width = if self.width > 0. {
+            self.width
+        } else {
+            f32::from(window.viewport_size().width)
+        } - PAD * 2.;
+        let (fit, tile) = grid_metrics(width + 2. * GRID_PAD_X);
+        self.tile = tile;
         let store = cx.global::<SettingsStore>();
         let shown: Vec<HomeSection> = store
             .home_order()
@@ -407,7 +421,7 @@ impl Render for HomeView {
             .filter(|&s| store.home_shows(s))
             .collect();
         let cache = cx.global::<Services>().cover_art_cache.clone();
-        let opened = self.opened.len() * MORE;
+        let opened = self.opened.len() * fit * OPEN_ROWS;
         cache
             .borrow_mut()
             .fit_large_capacity(fit * shown.len() + opened, cx);
@@ -452,7 +466,22 @@ impl Render for HomeView {
                 page = page.child(row);
             }
         }
-        v_flex().size_full().min_h_0().child(
+        let entity = cx.entity();
+        let measure = canvas(
+            move |bounds: Bounds<Pixels>, _, cx| {
+                let width = f32::from(bounds.size.width);
+                entity.update(cx, |this, cx| {
+                    if (this.width - width).abs() > 0.5 {
+                        this.width = width;
+                        cx.notify();
+                    }
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.));
+        v_flex().size_full().min_h_0().child(measure).child(
             div()
                 .id("home")
                 .flex_1()
@@ -476,7 +505,7 @@ mod tests {
         };
         let now = FORGOTTEN_SECS * 3;
         let history = [played(0, 0), played(now - 1, 2), played(1, 9)];
-        let row = |section| pick(section, &history, now, 1, ROW);
+        let row = |section| pick(section, &history, now, 1, 12);
         assert_eq!(row(HomeSection::ContinueListening), [1, 2]);
         assert_eq!(row(HomeSection::MostPlayed), [2, 1]);
         assert_eq!(row(HomeSection::Rediscover), [2]);

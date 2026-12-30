@@ -24,7 +24,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 use gpui_component::{
-    ActiveTheme, StyledExt,
+    ActiveTheme, StyledExt, h_flex,
     scroll::ScrollableElement,
     tab::{Tab, TabBar},
     v_flex,
@@ -242,6 +242,25 @@ impl SettingPage {
         self.groups.push(group);
         self
     }
+
+    /// One page for each card, named after it (or after this page).
+    pub fn split(&self) -> Vec<SettingPage> {
+        self.groups
+            .iter()
+            .map(|group| {
+                let mut group = group.clone();
+                let title = group.title.take().unwrap_or_else(|| self.title.clone());
+                SettingPage::new(title).group(group)
+            })
+            .collect()
+    }
+
+    /// Where the card with this anchor sits in the page.
+    pub fn anchor_position(&self, anchor: &str) -> Option<usize> {
+        self.groups
+            .iter()
+            .position(|group| group.anchor.as_ref().is_some_and(|a| a.as_ref() == anchor))
+    }
 }
 
 /// Persistent state for the widget: which tab is active and the content scroll
@@ -262,6 +281,7 @@ pub struct Settings {
     initial_anchor: Option<SharedString>,
     request: u64,
     on_page_change: Option<PageChangeHandler>,
+    sidebar: bool,
 }
 
 type PageChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
@@ -275,7 +295,14 @@ impl Settings {
             initial_anchor: None,
             request: 0,
             on_page_change: None,
+            sidebar: false,
         }
+    }
+
+    /// Lists the tabs down the left side, for when there are many.
+    pub fn sidebar(mut self) -> Self {
+        self.sidebar = true;
+        self
     }
 
     pub fn initial_page(mut self, page_ix: usize) -> Self {
@@ -384,12 +411,7 @@ impl RenderOnce for Settings {
             })
             .unwrap_or_default();
 
-        v_flex()
-            .id(self.id.clone())
-            .size_full()
-            .child(tab_bar)
-            .child(
-                // `vertical_scrollbar` is only implemented for `Div`, so it goes on
+        let content = // `vertical_scrollbar` is only implemented for `Div`, so it goes on
                 // this plain (non-stateful) outer container; the inner stateful child
                 // owns the scroll position via `track_scroll` against the same handle.
                 div()
@@ -406,7 +428,60 @@ impl RenderOnce for Settings {
                             .gap_6()
                             .children(groups),
                     )
-                    .vertical_scrollbar(&scroll),
-            )
+                    .vertical_scrollbar(&scroll);
+
+        if !self.sidebar {
+            return v_flex()
+                .id(self.id.clone())
+                .size_full()
+                .child(tab_bar)
+                .child(content)
+                .into_any_element();
+        }
+
+        let list = v_flex()
+            .id("settings-sidebar")
+            .w(px(190.))
+            .h_full()
+            .flex_shrink_0()
+            .overflow_y_scroll()
+            .p_2()
+            .gap_1()
+            .border_r_1()
+            .border_color(cx.theme().border)
+            .children(self.pages.iter().enumerate().map(|(i, page)| {
+                let state = state.clone();
+                let on_page_change = self.on_page_change.clone();
+                div()
+                    .id(("settings-side-tab", i))
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .text_sm()
+                    .cursor_pointer()
+                    .when(i == active, |tab| {
+                        tab.bg(cx.theme().group_box).font_semibold()
+                    })
+                    .hover(|tab| tab.bg(cx.theme().group_box))
+                    .child(page.title.clone())
+                    .on_click(move |_, window, cx| {
+                        state.update(cx, |s, cx| {
+                            s.active = i;
+                            s.scroll.set_offset(point(px(0.), px(0.)));
+                            cx.notify();
+                        });
+                        if let Some(handler) = &on_page_change {
+                            handler(&i, window, cx);
+                        }
+                    })
+            }));
+        h_flex()
+            .id(self.id.clone())
+            .size_full()
+            .items_stretch()
+            .child(list)
+            .child(content.h_full().min_w(px(0.)))
+            .into_any_element()
     }
 }

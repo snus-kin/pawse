@@ -4,11 +4,10 @@ mod equalizer;
 mod timer;
 
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, ScrollEvent,
-    ScrollHandle, Styled, Subscription, Window, actions, div, px,
+    App, AppContext, Context, Entity, ScrollEvent, ScrollHandle, Subscription, Window, actions, px,
 };
 use gpui_component::input::{InputState, TextareaState};
-use ui_components::settings::{SettingPage, Settings};
+use ui_components::settings::SettingPage;
 use ui_resources::i18n::tools_strings;
 
 use crate::localization::LangChanged;
@@ -52,8 +51,6 @@ pub struct ToolsView {
     sleep_timer: Option<Entity<SleepTimer>>,
     sleep_timer_controls: Entity<SleepTimerControls>,
     pages: Vec<SettingPage>,
-    page_ix: usize,
-    page_request: u64,
     _ai_prompt_observe: Subscription,
     _covers_observe: Subscription,
     _sleep_timer_observe: Option<Subscription>,
@@ -148,8 +145,6 @@ impl ToolsView {
             sleep_timer,
             sleep_timer_controls,
             pages: Vec::new(),
-            page_ix: 0,
-            page_request: 0,
             _ai_prompt_observe: ai_prompt_observe,
             _covers_observe: covers_observe,
             _sleep_timer_observe: sleep_timer_observe,
@@ -175,37 +170,18 @@ impl ToolsView {
         pages
     }
 
-    pub fn show_page(&mut self, page_ix: usize, cx: &mut Context<Self>) {
-        self.page_ix = page_ix;
-        self.page_request += 1;
-        cx.notify();
+    pub fn pages(&self) -> &[SettingPage] {
+        &self.pages
     }
 
-    pub fn page_ix(&self) -> usize {
-        self.page_ix
-    }
-
-    pub fn show_ai_playlist(&mut self, cx: &mut Context<Self>) {
+    /// Readies the AI page for making a playlist; returns its place in `pages`.
+    pub fn prefer_playlist(&mut self, cx: &mut Context<Self>) -> usize {
         self.ai_prompt.update(cx, |state, cx| {
             if state.prefer_playlist_mode() {
                 cx.notify();
             }
         });
-        self.show_page(AI_PROMPT_PAGE, cx);
-    }
-}
-
-impl Render for ToolsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(
-            Settings::new("pawse-tools")
-                .initial_page(self.page_ix)
-                .page_request(self.page_request)
-                .pages(self.pages.clone())
-                .on_page_change(cx.listener(|this, page_ix: &usize, _, _| {
-                    this.page_ix = *page_ix;
-                })),
-        )
+        AI_PROMPT_PAGE
     }
 }
 

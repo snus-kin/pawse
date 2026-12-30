@@ -14,6 +14,7 @@ actions!(
         PlayPause,
         ExitCoverMode,
         FocusSearch,
+        OpenPreferences,
     ]
 );
 
@@ -39,7 +40,13 @@ pub fn init(cx: &mut App) {
     #[cfg(not(target_os = "macos"))]
     let search = "ctrl-f";
 
+    #[cfg(target_os = "macos")]
+    let preferences = "cmd-,";
+    #[cfg(not(target_os = "macos"))]
+    let preferences = "ctrl-,";
+
     cx.bind_keys([
+        KeyBinding::new(preferences, OpenPreferences, Some(CONTEXT)),
         // Not BINDING: it should also work from inside the search field.
         KeyBinding::new(search, FocusSearch, Some(CONTEXT)),
         KeyBinding::new("right", SeekForward, Some(BINDING)),
