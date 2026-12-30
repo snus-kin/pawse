@@ -8,12 +8,7 @@ pub struct SpectrumStrings {
     pub show: SharedString,
     pub hide: SharedString,
     pub unavailable: SharedString,
-    pub style: SharedString,
-    pub style_desc: SharedString,
-    pub style_cover: SharedString,
-    pub style_silhouette: SharedString,
-    pub style_zones: SharedString,
-    pub style_analyzer: SharedString,
+    pub modules: SharedString,
     pub tilt: SharedString,
     pub tilt_desc: SharedString,
     pub tilt_off: SharedString,
@@ -54,19 +49,12 @@ fn for_lang(lang: Lang) -> &'static SpectrumStrings {
 }
 
 static EN: SpectrumStrings = SpectrumStrings {
-    title: SharedString::new_static("Spectrum analyzer"),
-    about: SharedString::new_static("The spectrum is drawn in Cover view."),
-    show: SharedString::new_static("Show spectrum"),
-    hide: SharedString::new_static("Hide spectrum"),
-    unavailable: SharedString::new_static("The spectrum isn't available while casting to a device"),
-    style: SharedString::new_static("Style"),
-    style_desc: SharedString::new_static(
-        "On the cover: a curve along the bottom edge of the cover. Silhouette: a curve across the whole width along the bottom edge. Zones: frequency zones and a scale. Analyzer: the full grid with zone levels.",
-    ),
-    style_cover: SharedString::new_static("On the cover"),
-    style_silhouette: SharedString::new_static("Silhouette"),
-    style_zones: SharedString::new_static("Zones"),
-    style_analyzer: SharedString::new_static("Analyzer"),
+    title: SharedString::new_static("Meters"),
+    about: SharedString::new_static("The meters are drawn along the bottom of Cover view."),
+    show: SharedString::new_static("Show meters"),
+    hide: SharedString::new_static("Hide meters"),
+    unavailable: SharedString::new_static("The meters aren't available while casting to a device"),
+    modules: SharedString::new_static("Modules"),
     tilt: SharedString::new_static("Tilt"),
     tilt_desc: SharedString::new_static(
         "Lifts the highs around 1 kHz by this many dB per octave, so a balanced mix looks level. Mixing analyzers use 4.5; Off shows the spectrum as it is.",
@@ -74,7 +62,7 @@ static EN: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Off"),
     smoothing: SharedString::new_static("Smoothing"),
     smoothing_desc: SharedString::new_static(
-        "How wide a slice of the spectrum each point averages, in octaves. Auto uses 1/3 for On the cover and Silhouette and 1/6 for Zones and Analyzer.",
+        "How wide a slice of the spectrum each point averages, in octaves.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Frame rate"),
@@ -89,23 +77,14 @@ static RU: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Показать спектр"),
     hide: SharedString::new_static("Скрыть спектр"),
     unavailable: SharedString::new_static("Спектр недоступен во время трансляции на устройство"),
-    style: SharedString::new_static("Стиль"),
-    style_desc: SharedString::new_static(
-        "На обложке — кривая по нижнему краю обложки. Силуэт — кривая во всю ширину по нижнему краю. Зоны — частотные зоны и шкала. Анализатор — полная сетка с уровнями зон.",
-    ),
-    style_cover: SharedString::new_static("На обложке"),
-    style_silhouette: SharedString::new_static("Силуэт"),
-    style_zones: SharedString::new_static("Зоны"),
-    style_analyzer: SharedString::new_static("Анализатор"),
+    modules: SharedString::new_static("Модули"),
     tilt: SharedString::new_static("Наклон"),
     tilt_desc: SharedString::new_static(
         "Поднимает верха вокруг 1 кГц на столько дБ на октаву, чтобы сбалансированный микс выглядел ровным. В анализаторах для сведения ставят 4.5; «Выкл» показывает спектр как есть.",
     ),
     tilt_off: SharedString::new_static("Выкл"),
     smoothing: SharedString::new_static("Сглаживание"),
-    smoothing_desc: SharedString::new_static(
-        "Какую долю октавы усредняет каждая точка спектра. «Авто» — 1/3 для стилей «На обложке» и «Силуэт», 1/6 для «Зон» и «Анализатора».",
-    ),
+    smoothing_desc: SharedString::new_static("Какую долю октавы усредняет каждая точка спектра."),
     smoothing_auto: SharedString::new_static("Авто"),
     frame_rate: SharedString::new_static("Частота кадров"),
     frame_rate_desc: SharedString::new_static(
@@ -119,23 +98,14 @@ static UK: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Показати спектр"),
     hide: SharedString::new_static("Сховати спектр"),
     unavailable: SharedString::new_static("Спектр недоступний під час трансляції на пристрій"),
-    style: SharedString::new_static("Стиль"),
-    style_desc: SharedString::new_static(
-        "На обкладинці — крива вздовж нижнього краю обкладинки. Силует — крива на всю ширину вздовж нижнього краю. Зони — частотні зони та шкала. Аналізатор — повна сітка з рівнями зон.",
-    ),
-    style_cover: SharedString::new_static("На обкладинці"),
-    style_silhouette: SharedString::new_static("Силует"),
-    style_zones: SharedString::new_static("Зони"),
-    style_analyzer: SharedString::new_static("Аналізатор"),
+    modules: SharedString::new_static("Модулі"),
     tilt: SharedString::new_static("Нахил"),
     tilt_desc: SharedString::new_static(
         "Піднімає верхні частоти навколо 1 кГц на стільки дБ на октаву, щоб збалансований мікс виглядав рівним. В аналізаторах для зведення ставлять 4.5; «Вимк.» показує спектр як є.",
     ),
     tilt_off: SharedString::new_static("Вимк."),
     smoothing: SharedString::new_static("Згладжування"),
-    smoothing_desc: SharedString::new_static(
-        "Яку частку октави усереднює кожна точка спектра. «Авто» — 1/3 для стилів «На обкладинці» та «Силует», 1/6 для «Зон» і «Аналізатора».",
-    ),
+    smoothing_desc: SharedString::new_static("Яку частку октави усереднює кожна точка спектра."),
     smoothing_auto: SharedString::new_static("Авто"),
     frame_rate: SharedString::new_static("Частота кадрів"),
     frame_rate_desc: SharedString::new_static(
@@ -151,14 +121,7 @@ static DE: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Das Spektrum ist beim Übertragen auf ein Gerät nicht verfügbar",
     ),
-    style: SharedString::new_static("Stil"),
-    style_desc: SharedString::new_static(
-        "Auf dem Cover: eine Kurve am unteren Rand des Covers. Silhouette: eine Kurve über die ganze Breite am unteren Rand. Zonen: Frequenzzonen und eine Skala. Analysator: das volle Raster mit den Pegeln der Zonen.",
-    ),
-    style_cover: SharedString::new_static("Auf dem Cover"),
-    style_silhouette: SharedString::new_static("Silhouette"),
-    style_zones: SharedString::new_static("Zonen"),
-    style_analyzer: SharedString::new_static("Analysator"),
+    modules: SharedString::new_static("Module"),
     tilt: SharedString::new_static("Neigung"),
     tilt_desc: SharedString::new_static(
         "Hebt die Höhen um 1 kHz um so viele dB pro Oktave an, dass ein ausgewogener Mix gerade aussieht. Analysatoren fürs Mischen nutzen 4.5; „Aus“ zeigt das Spektrum unverändert.",
@@ -166,7 +129,7 @@ static DE: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Aus"),
     smoothing: SharedString::new_static("Glättung"),
     smoothing_desc: SharedString::new_static(
-        "Über welchen Ausschnitt des Spektrums jeder Punkt mittelt, in Oktaven. „Auto“ nimmt 1/3 für „Auf dem Cover“ und „Silhouette“ und 1/6 für „Zonen“ und „Analysator“.",
+        "Über welchen Ausschnitt des Spektrums jeder Punkt mittelt, in Oktaven.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Bildrate"),
@@ -183,14 +146,7 @@ static FR: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Le spectre n'est pas disponible pendant la diffusion vers un appareil",
     ),
-    style: SharedString::new_static("Style"),
-    style_desc: SharedString::new_static(
-        "Sur la pochette : une courbe le long du bord inférieur de la pochette. Silhouette : une courbe sur toute la largeur, le long du bord inférieur. Zones : les zones de fréquences et une échelle. Analyseur : la grille complète avec le niveau des zones.",
-    ),
-    style_cover: SharedString::new_static("Sur la pochette"),
-    style_silhouette: SharedString::new_static("Silhouette"),
-    style_zones: SharedString::new_static("Zones"),
-    style_analyzer: SharedString::new_static("Analyseur"),
+    modules: SharedString::new_static("Modules"),
     tilt: SharedString::new_static("Inclinaison"),
     tilt_desc: SharedString::new_static(
         "Relève les aigus autour de 1 kHz d'autant de dB par octave, pour qu'un mix équilibré paraisse plat. Les analyseurs de mixage utilisent 4.5 ; « Aucune » montre le spectre tel quel.",
@@ -198,7 +154,7 @@ static FR: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Aucune"),
     smoothing: SharedString::new_static("Lissage"),
     smoothing_desc: SharedString::new_static(
-        "Largeur de la portion du spectre que chaque point moyenne, en octaves. « Auto » utilise 1/3 pour « Sur la pochette » et « Silhouette », et 1/6 pour « Zones » et « Analyseur ».",
+        "Largeur de la portion du spectre que chaque point moyenne, en octaves.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Fréquence d'images"),
@@ -215,14 +171,7 @@ static ES: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "El espectro no está disponible mientras se transmite a un dispositivo",
     ),
-    style: SharedString::new_static("Estilo"),
-    style_desc: SharedString::new_static(
-        "Sobre la portada: una curva a lo largo del borde inferior de la portada. Silueta: una curva a todo lo ancho, a lo largo del borde inferior. Zonas: zonas de frecuencia y una escala. Analizador: la cuadrícula completa con el nivel de cada zona.",
-    ),
-    style_cover: SharedString::new_static("Sobre la portada"),
-    style_silhouette: SharedString::new_static("Silueta"),
-    style_zones: SharedString::new_static("Zonas"),
-    style_analyzer: SharedString::new_static("Analizador"),
+    modules: SharedString::new_static("Módulos"),
     tilt: SharedString::new_static("Inclinación"),
     tilt_desc: SharedString::new_static(
         "Realza los agudos alrededor de 1 kHz tantos dB por octava para que una mezcla equilibrada se vea plana. Los analizadores de mezcla usan 4.5; «No» muestra el espectro tal cual.",
@@ -230,7 +179,7 @@ static ES: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("No"),
     smoothing: SharedString::new_static("Suavizado"),
     smoothing_desc: SharedString::new_static(
-        "Qué parte del espectro promedia cada punto, en octavas. «Auto» usa 1/3 para «Sobre la portada» y «Silueta», y 1/6 para «Zonas» y «Analizador».",
+        "Qué parte del espectro promedia cada punto, en octavas.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Fotogramas por segundo"),
@@ -247,14 +196,7 @@ static PT: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "O espectro não fica disponível durante a transmissão para um dispositivo",
     ),
-    style: SharedString::new_static("Estilo"),
-    style_desc: SharedString::new_static(
-        "Na capa: uma curva ao longo da borda inferior da capa. Silhueta: uma curva em toda a largura, ao longo da borda inferior. Zonas: zonas de frequência e uma escala. Analisador: a grade completa com o nível de cada zona.",
-    ),
-    style_cover: SharedString::new_static("Na capa"),
-    style_silhouette: SharedString::new_static("Silhueta"),
-    style_zones: SharedString::new_static("Zonas"),
-    style_analyzer: SharedString::new_static("Analisador"),
+    modules: SharedString::new_static("Módulos"),
     tilt: SharedString::new_static("Inclinação"),
     tilt_desc: SharedString::new_static(
         "Realça os agudos em torno de 1 kHz em tantos dB por oitava, para que uma mixagem equilibrada pareça plana. Analisadores de mixagem usam 4.5; \"Não\" mostra o espectro como ele é.",
@@ -262,7 +204,7 @@ static PT: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Não"),
     smoothing: SharedString::new_static("Suavização"),
     smoothing_desc: SharedString::new_static(
-        "Que parte do espectro cada ponto calcula a média, em oitavas. \"Auto\" usa 1/3 para \"Na capa\" e \"Silhueta\" e 1/6 para \"Zonas\" e \"Analisador\".",
+        "Que parte do espectro cada ponto calcula a média, em oitavas.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Taxa de quadros"),
@@ -279,14 +221,7 @@ static IT: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Lo spettro non è disponibile durante la trasmissione a un dispositivo",
     ),
-    style: SharedString::new_static("Stile"),
-    style_desc: SharedString::new_static(
-        "Sulla copertina: una curva lungo il bordo inferiore della copertina. Silhouette: una curva su tutta la larghezza, lungo il bordo inferiore. Zone: le zone di frequenza e una scala. Analizzatore: la griglia completa con il livello delle zone.",
-    ),
-    style_cover: SharedString::new_static("Sulla copertina"),
-    style_silhouette: SharedString::new_static("Silhouette"),
-    style_zones: SharedString::new_static("Zone"),
-    style_analyzer: SharedString::new_static("Analizzatore"),
+    modules: SharedString::new_static("Moduli"),
     tilt: SharedString::new_static("Inclinazione"),
     tilt_desc: SharedString::new_static(
         "Alza gli acuti intorno a 1 kHz di tanti dB per ottava, così un mix equilibrato appare piatto. Gli analizzatori da mixaggio usano 4.5; «No» mostra lo spettro così com'è.",
@@ -294,7 +229,7 @@ static IT: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("No"),
     smoothing: SharedString::new_static("Smussatura"),
     smoothing_desc: SharedString::new_static(
-        "Quanta parte dello spettro media ogni punto, in ottave. «Auto» usa 1/3 per «Sulla copertina» e «Silhouette» e 1/6 per «Zone» e «Analizzatore».",
+        "Quanta parte dello spettro media ogni punto, in ottave.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Frequenza dei fotogrammi"),
@@ -311,14 +246,7 @@ static NL: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Het spectrum is niet beschikbaar tijdens casten naar een apparaat",
     ),
-    style: SharedString::new_static("Stijl"),
-    style_desc: SharedString::new_static(
-        "Op de hoes: een curve langs de onderrand van de hoes. Silhouet: een curve over de hele breedte langs de onderrand. Zones: frequentiezones en een schaal. Analyse: het volledige raster met het niveau per zone.",
-    ),
-    style_cover: SharedString::new_static("Op de hoes"),
-    style_silhouette: SharedString::new_static("Silhouet"),
-    style_zones: SharedString::new_static("Zones"),
-    style_analyzer: SharedString::new_static("Analyse"),
+    modules: SharedString::new_static("Modules"),
     tilt: SharedString::new_static("Helling"),
     tilt_desc: SharedString::new_static(
         "Tilt de hoge tonen rond 1 kHz zoveel dB per octaaf op dat een gebalanceerde mix vlak oogt. Analysers voor mixen gebruiken 4.5; ‘Uit’ toont het spectrum zoals het is.",
@@ -326,7 +254,7 @@ static NL: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Uit"),
     smoothing: SharedString::new_static("Afvlakking"),
     smoothing_desc: SharedString::new_static(
-        "Hoe breed het stuk spectrum is waarover elk punt middelt, in octaven. ‘Auto’ gebruikt 1/3 voor ‘Op de hoes’ en ‘Silhouet’ en 1/6 voor ‘Zones’ en ‘Analyse’.",
+        "Hoe breed het stuk spectrum is waarover elk punt middelt, in octaven.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Beeldsnelheid"),
@@ -343,14 +271,7 @@ static SV: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Spektrumet är inte tillgängligt när du castar till en enhet",
     ),
-    style: SharedString::new_static("Stil"),
-    style_desc: SharedString::new_static(
-        "På omslaget: en kurva längs omslagets nederkant. Siluett: en kurva över hela bredden längs nederkanten. Zoner: frekvenszoner och en skala. Analys: hela rutnätet med nivån för varje zon.",
-    ),
-    style_cover: SharedString::new_static("På omslaget"),
-    style_silhouette: SharedString::new_static("Siluett"),
-    style_zones: SharedString::new_static("Zoner"),
-    style_analyzer: SharedString::new_static("Analys"),
+    modules: SharedString::new_static("Moduler"),
     tilt: SharedString::new_static("Lutning"),
     tilt_desc: SharedString::new_static(
         "Lyfter diskanten runt 1 kHz med så många dB per oktav att en balanserad mix ser jämn ut. Analysatorer för mixning använder 4.5; ”Av” visar spektrumet som det är.",
@@ -358,7 +279,7 @@ static SV: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Av"),
     smoothing: SharedString::new_static("Utjämning"),
     smoothing_desc: SharedString::new_static(
-        "Hur bred del av spektrumet varje punkt tar medelvärdet av, i oktaver. ”Auto” använder 1/3 för ”På omslaget” och ”Siluett” och 1/6 för ”Zoner” och ”Analys”.",
+        "Hur bred del av spektrumet varje punkt tar medelvärdet av, i oktaver.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Bildfrekvens"),
@@ -375,14 +296,7 @@ static PL: SpectrumStrings = SpectrumStrings {
     unavailable: SharedString::new_static(
         "Widmo jest niedostępne podczas przesyłania na urządzenie",
     ),
-    style: SharedString::new_static("Styl"),
-    style_desc: SharedString::new_static(
-        "Na okładce: krzywa wzdłuż dolnej krawędzi okładki. Sylwetka: krzywa na całą szerokość wzdłuż dolnej krawędzi. Strefy: strefy częstotliwości i skala. Analizator: pełna siatka z poziomem każdej strefy.",
-    ),
-    style_cover: SharedString::new_static("Na okładce"),
-    style_silhouette: SharedString::new_static("Sylwetka"),
-    style_zones: SharedString::new_static("Strefy"),
-    style_analyzer: SharedString::new_static("Analizator"),
+    modules: SharedString::new_static("Moduły"),
     tilt: SharedString::new_static("Nachylenie"),
     tilt_desc: SharedString::new_static(
         "Podnosi wysokie tony wokół 1 kHz o tyle dB na oktawę, by zrównoważony miks wyglądał płasko. Analizatory do miksu używają 4.5; „Wył.” pokazuje widmo bez zmian.",
@@ -390,7 +304,7 @@ static PL: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Wył."),
     smoothing: SharedString::new_static("Wygładzanie"),
     smoothing_desc: SharedString::new_static(
-        "Jak szeroki fragment widma uśrednia każdy punkt, w oktawach. „Auto” używa 1/3 dla stylów „Na okładce” i „Sylwetka” oraz 1/6 dla „Stref” i „Analizatora”.",
+        "Jak szeroki fragment widma uśrednia każdy punkt, w oktawach.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Liczba klatek"),
@@ -405,14 +319,7 @@ static CS: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Zobrazit spektrum"),
     hide: SharedString::new_static("Skrýt spektrum"),
     unavailable: SharedString::new_static("Spektrum není dostupné při přenosu do zařízení"),
-    style: SharedString::new_static("Styl"),
-    style_desc: SharedString::new_static(
-        "Na obalu: křivka podél spodního okraje obalu. Silueta: křivka přes celou šířku podél spodního okraje. Zóny: frekvenční zóny a stupnice. Analyzátor: celá mřížka s úrovní každé zóny.",
-    ),
-    style_cover: SharedString::new_static("Na obalu"),
-    style_silhouette: SharedString::new_static("Silueta"),
-    style_zones: SharedString::new_static("Zóny"),
-    style_analyzer: SharedString::new_static("Analyzátor"),
+    modules: SharedString::new_static("Moduly"),
     tilt: SharedString::new_static("Sklon"),
     tilt_desc: SharedString::new_static(
         "Zvedne výšky kolem 1 kHz o tolik dB na oktávu, aby vyvážený mix vypadal rovně. Analyzátory pro mix používají 4.5; „Vyp.“ ukáže spektrum tak, jak je.",
@@ -420,7 +327,7 @@ static CS: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Vyp."),
     smoothing: SharedString::new_static("Vyhlazení"),
     smoothing_desc: SharedString::new_static(
-        "Jak širokou část spektra každý bod průměruje, v oktávách. „Auto“ použije 1/3 pro „Na obalu“ a „Silueta“ a 1/6 pro „Zóny“ a „Analyzátor“.",
+        "Jak širokou část spektra každý bod průměruje, v oktávách.",
     ),
     smoothing_auto: SharedString::new_static("Auto"),
     frame_rate: SharedString::new_static("Snímková frekvence"),
@@ -435,14 +342,7 @@ static TR: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Spektrumu göster"),
     hide: SharedString::new_static("Spektrumu gizle"),
     unavailable: SharedString::new_static("Bir cihaza yayın yapılırken spektrum kullanılamaz"),
-    style: SharedString::new_static("Stil"),
-    style_desc: SharedString::new_static(
-        "Kapakta: kapağın alt kenarı boyunca bir eğri. Siluet: alt kenar boyunca tüm genişliği kaplayan bir eğri. Bölgeler: frekans bölgeleri ve bir ölçek. Analizör: bölge seviyeleriyle birlikte tam ızgara.",
-    ),
-    style_cover: SharedString::new_static("Kapakta"),
-    style_silhouette: SharedString::new_static("Siluet"),
-    style_zones: SharedString::new_static("Bölgeler"),
-    style_analyzer: SharedString::new_static("Analizör"),
+    modules: SharedString::new_static("Modüller"),
     tilt: SharedString::new_static("Eğim"),
     tilt_desc: SharedString::new_static(
         "Dengeli bir miks düz görünsün diye 1 kHz çevresinde tizleri oktav başına bu kadar dB yükseltir. Miks analizörleri 4.5 kullanır; \"Kapalı\" spektrumu olduğu gibi gösterir.",
@@ -450,7 +350,7 @@ static TR: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Kapalı"),
     smoothing: SharedString::new_static("Yumuşatma"),
     smoothing_desc: SharedString::new_static(
-        "Her noktanın spektrumun ne kadar geniş bir bölümünün ortalamasını aldığı, oktav cinsinden. \"Otomatik\", \"Kapakta\" ve \"Siluet\" için 1/3, \"Bölgeler\" ve \"Analizör\" için 1/6 kullanır.",
+        "Her noktanın spektrumun ne kadar geniş bir bölümünün ortalamasını aldığı, oktav cinsinden.",
     ),
     smoothing_auto: SharedString::new_static("Otomatik"),
     frame_rate: SharedString::new_static("Kare hızı"),
@@ -465,23 +365,14 @@ static ZH: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("显示频谱"),
     hide: SharedString::new_static("隐藏频谱"),
     unavailable: SharedString::new_static("投放到设备时无法显示频谱"),
-    style: SharedString::new_static("样式"),
-    style_desc: SharedString::new_static(
-        "封面上：沿封面底边的一条曲线。剪影：沿底边横跨整个宽度的一条曲线。分区：频段分区和刻度。分析仪：带各分区电平的完整网格。",
-    ),
-    style_cover: SharedString::new_static("封面上"),
-    style_silhouette: SharedString::new_static("剪影"),
-    style_zones: SharedString::new_static("分区"),
-    style_analyzer: SharedString::new_static("分析仪"),
+    modules: SharedString::new_static("模块"),
     tilt: SharedString::new_static("倾斜"),
     tilt_desc: SharedString::new_static(
         "以 1 kHz 为中心，每倍频程把高频抬高这么多 dB，让均衡的混音看起来是平的。混音用的分析仪采用 4.5；“关”按原样显示频谱。",
     ),
     tilt_off: SharedString::new_static("关"),
     smoothing: SharedString::new_static("平滑"),
-    smoothing_desc: SharedString::new_static(
-        "每个点对多宽的一段频谱取平均，以倍频程计。“自动”对“封面上”和“剪影”用 1/3，对“分区”和“分析仪”用 1/6。",
-    ),
+    smoothing_desc: SharedString::new_static("每个点对多宽的一段频谱取平均，以倍频程计。"),
     smoothing_auto: SharedString::new_static("自动"),
     frame_rate: SharedString::new_static("帧率"),
     frame_rate_desc: SharedString::new_static(
@@ -495,14 +386,7 @@ static JA: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("スペクトラムを表示"),
     hide: SharedString::new_static("スペクトラムを隠す"),
     unavailable: SharedString::new_static("デバイスへのキャスト中はスペクトラムを表示できません"),
-    style: SharedString::new_static("スタイル"),
-    style_desc: SharedString::new_static(
-        "カバー上：カバーの下端に沿った曲線。シルエット：下端に沿って横幅いっぱいに広がる曲線。ゾーン：周波数ゾーンと目盛り。アナライザー：ゾーンごとのレベル付きの完全なグリッド。",
-    ),
-    style_cover: SharedString::new_static("カバー上"),
-    style_silhouette: SharedString::new_static("シルエット"),
-    style_zones: SharedString::new_static("ゾーン"),
-    style_analyzer: SharedString::new_static("アナライザー"),
+    modules: SharedString::new_static("モジュール"),
     tilt: SharedString::new_static("傾き"),
     tilt_desc: SharedString::new_static(
         "1 kHz を中心に、高域を 1 オクターブあたりこの dB だけ持ち上げ、バランスの取れたミックスが平らに見えるようにします。ミックス用のアナライザーは 4.5 を使います。「オフ」はスペクトラムをそのまま表示します。",
@@ -510,7 +394,7 @@ static JA: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("オフ"),
     smoothing: SharedString::new_static("スムージング"),
     smoothing_desc: SharedString::new_static(
-        "各点がスペクトラムのどれだけの幅を平均するか（オクターブ単位）。「自動」は「カバー上」と「シルエット」で 1/3、「ゾーン」と「アナライザー」で 1/6 を使います。",
+        "各点がスペクトラムのどれだけの幅を平均するか（オクターブ単位）。",
     ),
     smoothing_auto: SharedString::new_static("自動"),
     frame_rate: SharedString::new_static("フレームレート"),
@@ -525,14 +409,7 @@ static KO: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("스펙트럼 보기"),
     hide: SharedString::new_static("스펙트럼 숨기기"),
     unavailable: SharedString::new_static("기기로 캐스팅하는 동안에는 스펙트럼을 볼 수 없습니다"),
-    style: SharedString::new_static("스타일"),
-    style_desc: SharedString::new_static(
-        "커버 위: 커버 아래쪽 가장자리를 따라가는 곡선. 실루엣: 아래쪽 가장자리를 따라 전체 너비에 걸친 곡선. 구역: 주파수 구역과 눈금. 분석기: 구역별 레벨이 표시되는 전체 격자.",
-    ),
-    style_cover: SharedString::new_static("커버 위"),
-    style_silhouette: SharedString::new_static("실루엣"),
-    style_zones: SharedString::new_static("구역"),
-    style_analyzer: SharedString::new_static("분석기"),
+    modules: SharedString::new_static("모듈"),
     tilt: SharedString::new_static("기울기"),
     tilt_desc: SharedString::new_static(
         "1 kHz를 중심으로 옥타브당 이만큼 dB씩 고음을 올려, 균형 잡힌 믹스가 평평하게 보이도록 합니다. 믹싱용 분석기는 4.5를 씁니다. '끔'은 스펙트럼을 그대로 보여 줍니다.",
@@ -540,7 +417,7 @@ static KO: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("끔"),
     smoothing: SharedString::new_static("스무딩"),
     smoothing_desc: SharedString::new_static(
-        "각 점이 스펙트럼을 얼마나 넓게 평균하는지(옥타브 단위). '자동'은 '커버 위'와 '실루엣'에 1/3, '구역'과 '분석기'에 1/6을 씁니다.",
+        "각 점이 스펙트럼을 얼마나 넓게 평균하는지(옥타브 단위).",
     ),
     smoothing_auto: SharedString::new_static("자동"),
     frame_rate: SharedString::new_static("프레임 속도"),
@@ -555,14 +432,7 @@ static VI: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Hiện phổ"),
     hide: SharedString::new_static("Ẩn phổ"),
     unavailable: SharedString::new_static("Không thể xem phổ khi đang truyền tới thiết bị"),
-    style: SharedString::new_static("Kiểu"),
-    style_desc: SharedString::new_static(
-        "Trên bìa: một đường cong dọc mép dưới của bìa. Bóng: một đường cong trải hết chiều rộng dọc mép dưới. Vùng: các vùng tần số và một thang đo. Bộ phân tích: lưới đầy đủ kèm mức của từng vùng.",
-    ),
-    style_cover: SharedString::new_static("Trên bìa"),
-    style_silhouette: SharedString::new_static("Bóng"),
-    style_zones: SharedString::new_static("Vùng"),
-    style_analyzer: SharedString::new_static("Bộ phân tích"),
+    modules: SharedString::new_static("Mô-đun"),
     tilt: SharedString::new_static("Độ nghiêng"),
     tilt_desc: SharedString::new_static(
         "Nâng dải cao quanh 1 kHz thêm chừng ấy dB mỗi quãng tám để một bản mix cân bằng trông phẳng. Các bộ phân tích dùng khi mix chọn 4.5; \"Tắt\" hiện phổ đúng như nó là.",
@@ -570,7 +440,7 @@ static VI: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Tắt"),
     smoothing: SharedString::new_static("Làm mượt"),
     smoothing_desc: SharedString::new_static(
-        "Mỗi điểm lấy trung bình trên một đoạn phổ rộng bao nhiêu, tính bằng quãng tám. \"Tự động\" dùng 1/3 cho \"Trên bìa\" và \"Bóng\", 1/6 cho \"Vùng\" và \"Bộ phân tích\".",
+        "Mỗi điểm lấy trung bình trên một đoạn phổ rộng bao nhiêu, tính bằng quãng tám.",
     ),
     smoothing_auto: SharedString::new_static("Tự động"),
     frame_rate: SharedString::new_static("Tốc độ khung hình"),
@@ -585,14 +455,7 @@ static ID: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("Tampilkan spektrum"),
     hide: SharedString::new_static("Sembunyikan spektrum"),
     unavailable: SharedString::new_static("Spektrum tidak tersedia selama transmisi ke perangkat"),
-    style: SharedString::new_static("Gaya"),
-    style_desc: SharedString::new_static(
-        "Di sampul: kurva di sepanjang tepi bawah sampul. Siluet: kurva selebar tampilan di sepanjang tepi bawah. Zona: zona frekuensi dan skala. Penganalisis: kisi lengkap dengan level setiap zona.",
-    ),
-    style_cover: SharedString::new_static("Di sampul"),
-    style_silhouette: SharedString::new_static("Siluet"),
-    style_zones: SharedString::new_static("Zona"),
-    style_analyzer: SharedString::new_static("Penganalisis"),
+    modules: SharedString::new_static("Modul"),
     tilt: SharedString::new_static("Kemiringan"),
     tilt_desc: SharedString::new_static(
         "Menaikkan frekuensi tinggi di sekitar 1 kHz sebanyak ini dB per oktaf agar mix yang seimbang tampak datar. Penganalisis untuk mixing memakai 4.5; \"Mati\" menampilkan spektrum apa adanya.",
@@ -600,7 +463,7 @@ static ID: SpectrumStrings = SpectrumStrings {
     tilt_off: SharedString::new_static("Mati"),
     smoothing: SharedString::new_static("Penghalusan"),
     smoothing_desc: SharedString::new_static(
-        "Seberapa lebar bagian spektrum yang dirata-rata oleh setiap titik, dalam oktaf. \"Otomatis\" memakai 1/3 untuk \"Di sampul\" dan \"Siluet\" serta 1/6 untuk \"Zona\" dan \"Penganalisis\".",
+        "Seberapa lebar bagian spektrum yang dirata-rata oleh setiap titik, dalam oktaf.",
     ),
     smoothing_auto: SharedString::new_static("Otomatis"),
     frame_rate: SharedString::new_static("Laju bingkai"),
@@ -615,14 +478,7 @@ static TH: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("แสดงสเปกตรัม"),
     hide: SharedString::new_static("ซ่อนสเปกตรัม"),
     unavailable: SharedString::new_static("ไม่สามารถแสดงสเปกตรัมขณะส่งไปยังอุปกรณ์"),
-    style: SharedString::new_static("รูปแบบ"),
-    style_desc: SharedString::new_static(
-        "บนปก: เส้นโค้งตามขอบล่างของปก เงา: เส้นโค้งเต็มความกว้างตามขอบล่าง โซน: โซนความถี่และสเกล ตัววิเคราะห์: ตารางเต็มพร้อมระดับของแต่ละโซน",
-    ),
-    style_cover: SharedString::new_static("บนปก"),
-    style_silhouette: SharedString::new_static("เงา"),
-    style_zones: SharedString::new_static("โซน"),
-    style_analyzer: SharedString::new_static("ตัววิเคราะห์"),
+    modules: SharedString::new_static("โมดูล"),
     tilt: SharedString::new_static("ความเอียง"),
     tilt_desc: SharedString::new_static(
         "ยกเสียงแหลมรอบ 1 kHz ขึ้นตามจำนวน dB ต่ออ็อกเทฟนี้ เพื่อให้มิกซ์ที่สมดุลดูเรียบ ตัววิเคราะห์สำหรับมิกซ์ใช้ 4.5 ส่วน \"ปิด\" แสดงสเปกตรัมตามจริง",
@@ -645,23 +501,14 @@ static HI: SpectrumStrings = SpectrumStrings {
     show: SharedString::new_static("स्पेक्ट्रम दिखाएँ"),
     hide: SharedString::new_static("स्पेक्ट्रम छिपाएँ"),
     unavailable: SharedString::new_static("किसी डिवाइस पर कास्ट करते समय स्पेक्ट्रम उपलब्ध नहीं है"),
-    style: SharedString::new_static("शैली"),
-    style_desc: SharedString::new_static(
-        "कवर पर: कवर के निचले किनारे के साथ एक वक्र। छाया: निचले किनारे के साथ पूरी चौड़ाई में एक वक्र। ज़ोन: आवृत्ति ज़ोन और एक पैमाना। विश्लेषक: हर ज़ोन के स्तर के साथ पूरा ग्रिड।",
-    ),
-    style_cover: SharedString::new_static("कवर पर"),
-    style_silhouette: SharedString::new_static("छाया"),
-    style_zones: SharedString::new_static("ज़ोन"),
-    style_analyzer: SharedString::new_static("विश्लेषक"),
+    modules: SharedString::new_static("मॉड्यूल"),
     tilt: SharedString::new_static("झुकाव"),
     tilt_desc: SharedString::new_static(
         "1 kHz के आसपास ऊँची आवृत्तियों को प्रति ऑक्टेव इतने dB उठाता है कि संतुलित मिक्स सपाट दिखे। मिक्सिंग वाले विश्लेषक 4.5 इस्तेमाल करते हैं; \"बंद\" स्पेक्ट्रम को जैसा है वैसा दिखाता है।",
     ),
     tilt_off: SharedString::new_static("बंद"),
     smoothing: SharedString::new_static("स्मूदिंग"),
-    smoothing_desc: SharedString::new_static(
-        "हर बिंदु स्पेक्ट्रम के कितने चौड़े हिस्से का औसत लेता है, ऑक्टेव में। \"स्वतः\" \"कवर पर\" और \"छाया\" के लिए 1/3 तथा \"ज़ोन\" और \"विश्लेषक\" के लिए 1/6 इस्तेमाल करता है।",
-    ),
+    smoothing_desc: SharedString::new_static("हर बिंदु स्पेक्ट्रम के कितने चौड़े हिस्से का औसत लेता है, ऑक्टेव में।"),
     smoothing_auto: SharedString::new_static("स्वतः"),
     frame_rate: SharedString::new_static("फ़्रेम दर"),
     frame_rate_desc: SharedString::new_static(

@@ -44,6 +44,7 @@ pub mod lyrics_view;
 pub mod lyrics_wave;
 pub mod main_view;
 pub mod media_bridge;
+pub mod meters_view;
 pub mod mini_player;
 pub mod next_button;
 pub mod normalization;
@@ -79,7 +80,6 @@ pub mod similar_tracks;
 #[cfg(not(target_os = "macos"))]
 pub mod single_instance;
 pub mod sleep_timer;
-pub mod spectrum_view;
 pub mod subsonic_settings;
 pub mod tag_editor_view;
 pub mod theme_colors;

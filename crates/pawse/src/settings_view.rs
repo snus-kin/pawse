@@ -86,7 +86,7 @@ pub fn build_settings_pages(
             .group(now_playing_group())
             .group(features_group())
             .group(cover_view_group())
-            .group(crate::spectrum_view::settings::settings_group())
+            .group(crate::meters_view::settings::settings_group())
             .group(queue_group())
             .group(lyrics_group(sliders.lyrics)),
     ];
