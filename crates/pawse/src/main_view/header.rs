@@ -352,8 +352,7 @@ fn back_button(
         .on_click(cx.listener(|this, _, window, cx| {
             this.leave_overlays(window, cx);
             if this.show_settings || this.show_tools {
-                this.close_screens();
-                cx.notify();
+                this.leave_screens(cx);
             } else {
                 this.library_view.update(cx, |view, cx| view.go_back(cx));
             }

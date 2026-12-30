@@ -19,7 +19,7 @@ use crate::cover_volume::CoverVolume;
 use crate::footer::{ToggleLyricsEvent, ToggleQueueEvent};
 use crate::library_service::LibraryEvent;
 use crate::localization::tr;
-use crate::meters_view::{self, MetersView};
+use crate::meters_view::{self, ExpandedChanged, MetersView};
 use crate::now_playing::{NavigateToAlbumRequested, NavigateToArtistRequested};
 use crate::playback_status::StatusChanged;
 use crate::services::Services;
@@ -96,6 +96,7 @@ pub struct CoverModeView {
     _status_subscription: Subscription,
     _library_subscription: Subscription,
     _settings_subscription: Subscription,
+    _meters_subscription: Subscription,
 }
 
 #[derive(Clone, Copy)]
@@ -260,7 +261,7 @@ fn placeholder_icon_size(w: f32, h: f32) -> f32 {
 struct StackInputs {
     avail_w: f32,
     avail_h: f32,
-    meters: bool,
+    meters: Option<&'static meters_view::Block>,
     show_text: bool,
     show_progress_bar: bool,
     bar_max: f32,
@@ -280,14 +281,13 @@ fn stack_layout(
     avail_w: f32,
     avail_h: f32,
     aspect: Option<f32>,
-    meters: bool,
+    meters: Option<&meters_view::Block>,
     under: f32,
     under_max: f32,
     show_text: bool,
 ) -> StackLayout {
-    let strip = meters
-        .then(|| meters_view::BAR.fit(avail_h, COVER_MARGIN * 2. + under_max + COVER_MIN_SIDE))
-        .flatten();
+    let strip =
+        meters.and_then(|block| block.fit(avail_h, COVER_MARGIN * 2. + under_max + COVER_MIN_SIDE));
     let (margin_v, drop) = if show_text {
         (COVER_MARGIN, COVER_GROUP_DROP)
     } else {
@@ -402,6 +402,8 @@ impl CoverModeView {
             }
         });
         let meters = cx.new(MetersView::new);
+        let meters_subscription =
+            cx.subscribe(&meters, |_, _, _: &ExpandedChanged, cx| cx.notify());
 
         let is_playing = cx
             .global::<Services>()
@@ -451,6 +453,7 @@ impl CoverModeView {
             _status_subscription: status_subscription,
             _library_subscription: library_subscription,
             _settings_subscription: settings_subscription,
+            _meters_subscription: meters_subscription,
         }
     }
 
@@ -527,7 +530,11 @@ impl CoverModeView {
         let show_text = has_track && !self.chrome_visible;
         let show_progress_bar = show_text && self.show_progress;
         let meters =
-            self.show_meters && has_track && cx.global::<Services>().player.has_signal_tap();
+            (self.show_meters && has_track && cx.global::<Services>().player.has_signal_tap())
+                .then(|| match self.meters.read(cx).expanded() {
+                    Some(_) => &meters_view::EXPANDED,
+                    None => &meters_view::BAR,
+                });
         let bar_max = if self.chrome_visible {
             0.
         } else {
@@ -1251,21 +1258,29 @@ impl Render for CoverModeView {
 
 #[cfg(test)]
 mod tests {
-    use super::{sniff_image_format, stack_layout};
+    use super::{meters_view, sniff_image_format, stack_layout};
     use gpui::ImageFormat;
 
     #[test]
     fn the_meter_bar_shortens_the_view_and_is_left_out_when_cramped() {
-        let layout = stack_layout(1400., 900., Some(1.), true, 0., 0., true);
+        let layout = stack_layout(1400., 900., Some(1.), Some(&meters_view::BAR), 0., 0., true);
         let height = layout.strip_h.expect("room for the bar");
-        let shorter = stack_layout(1400., 900. - height, Some(1.), false, 0., 0., true);
+        let shorter = stack_layout(1400., 900. - height, Some(1.), None, 0., 0., true);
         assert_eq!(
             (layout.cover_w, layout.cover_h),
             (shorter.cover_w, shorter.cover_h)
         );
         assert_eq!(
-            stack_layout(1400., 300., Some(1.), true, 76., 76., true),
-            stack_layout(1400., 300., Some(1.), false, 76., 76., true)
+            stack_layout(
+                1400.,
+                300.,
+                Some(1.),
+                Some(&meters_view::BAR),
+                76.,
+                76.,
+                true
+            ),
+            stack_layout(1400., 300., Some(1.), None, 76., 76., true)
         );
     }
 

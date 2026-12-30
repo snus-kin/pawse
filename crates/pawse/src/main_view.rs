@@ -28,8 +28,8 @@ use crate::cover_skin::CoverSkin;
 use crate::cover_volume::CoverVolume;
 use crate::footer::{Footer, OpenSleepTimerEvent, ToggleLyricsEvent, ToggleQueueEvent};
 use crate::keyboard_shortcuts::{
-    ExitCoverMode, NextTrack, PlayPause, PreviousTrack, SeekBackward, SeekForward, VolumeDown,
-    VolumeUp,
+    ExitCoverMode, FocusSearch, NextTrack, PlayPause, PreviousTrack, SeekBackward, SeekForward,
+    VolumeDown, VolumeUp,
 };
 use crate::library_service::LibraryEvent;
 use crate::library_views::library_view::{LibraryRootTab, LibraryView, LibraryViewEvent};
@@ -97,6 +97,8 @@ pub struct MainView {
     current_tab: LibraryRootTab,
     view_menu_tab: Option<ViewMenuTab>,
     show_settings: bool,
+    /// Whether Settings or Tools were opened from Cover view, for Back.
+    return_to_cover: bool,
     show_tools: bool,
     tools_view: Entity<crate::tools::ToolsView>,
     cover_mode: bool,
@@ -666,6 +668,7 @@ impl MainView {
             current_tab: LibraryRootTab::Albums,
             view_menu_tab,
             show_settings: false,
+            return_to_cover: false,
             show_tools: false,
             tools_view: cx
                 .new(|cx| crate::tools::ToolsView::new(sleep_timer_controls.clone(), window, cx)),
@@ -825,6 +828,7 @@ impl MainView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.remember_origin();
         self.leave_overlays(window, cx);
         self.show_tools = false;
         self.show_settings = true;
@@ -836,6 +840,7 @@ impl MainView {
     }
 
     fn open_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember_origin();
         self.leave_overlays(window, cx);
         self.show_settings = false;
         self.show_tools = true;
@@ -846,6 +851,22 @@ impl MainView {
         self.open_tools(window, cx);
         self.tools_view
             .update(cx, |view, cx| view.show_page(page_ix, cx));
+    }
+
+    /// Moving between Settings and Tools keeps the view they were opened from.
+    fn remember_origin(&mut self) {
+        if !self.show_settings && !self.show_tools {
+            self.return_to_cover = self.cover_mode;
+        }
+    }
+
+    /// Back from Settings or Tools to whatever was on screen before them.
+    fn leave_screens(&mut self, cx: &mut Context<Self>) {
+        self.close_screens();
+        if std::mem::take(&mut self.return_to_cover) {
+            self.set_cover_mode(true, cx);
+        }
+        cx.notify();
     }
 
     fn close_screens(&mut self) {
@@ -967,6 +988,16 @@ impl MainView {
         self.open_tools(window, cx);
         self.tools_view
             .update(cx, |view, cx| view.show_ai_playlist(cx));
+    }
+
+    fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
+        // The search field is only in the header of the library.
+        if self.cover_mode || self.show_settings || self.show_tools {
+            cx.propagate();
+            return;
+        }
+        self.search_input
+            .update(cx, |input, cx| input.focus(window, cx));
     }
 
     fn on_exit_cover_mode(&mut self, _: &ExitCoverMode, _: &mut Window, cx: &mut Context<Self>) {
@@ -1103,6 +1134,7 @@ impl Render for MainView {
             .on_action(cx.listener(Self::on_volume_down))
             .on_action(cx.listener(Self::on_play_pause))
             .on_action(cx.listener(Self::on_exit_cover_mode))
+            .on_action(cx.listener(Self::on_focus_search))
             .on_action(cx.listener(Self::on_open_scrobbling_settings))
             .on_action(cx.listener(Self::on_open_sleep_timer_settings))
             .on_action(cx.listener(Self::on_open_ai_playlist))

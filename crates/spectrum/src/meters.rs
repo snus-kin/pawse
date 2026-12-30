@@ -9,7 +9,7 @@ use loudness::KWeighting;
 use crate::SILENCE_DB;
 
 pub const COLUMNS_PER_SECOND: u32 = 100;
-pub const HISTORY: usize = 600;
+pub const HISTORY: usize = 2_400;
 /// The level, in dBFS of a sine's peak, that reads 0 VU.
 pub const VU_REFERENCE_DB: f32 = -18.0;
 
@@ -256,14 +256,14 @@ mod tests {
 
     #[test]
     fn the_waveform_keeps_a_fixed_history_and_falls_quiet() {
-        let tone = sine(100.0, 0.5, 8.0);
+        let tone = sine(100.0, 0.5, (HISTORY / 100 + 2) as f32);
         let mut meters = Meters::default();
         meters.process(RATE, &tone, &tone);
         assert_eq!(meters.columns().len(), HISTORY);
         let last = meters.columns().last().unwrap();
         assert!(last.bands[0] > last.bands[2]);
         assert!(!meters.is_quiet());
-        meters.silence(10.0);
+        meters.silence((HISTORY / 100 + 6) as f32);
         assert!(meters.is_quiet());
     }
 
