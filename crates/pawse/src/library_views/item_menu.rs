@@ -12,7 +12,6 @@ use gpui_component::tooltip::Tooltip;
 use music_library::Track;
 
 use crate::cover_actions::{CoverSource, cover_items};
-use crate::library_views::cover_grid::TILE_PAD;
 use crate::localization::tr;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
@@ -116,15 +115,6 @@ pub fn item_actions(target: MenuTarget, cx: &App) -> impl IntoElement {
             cx,
             move |_, cx| append_tracks_to_queue(target.tracks(cx), cx),
         ))
-}
-
-/// [`item_actions`] laid over the bottom right corner of a tile's picture.
-pub fn tile_actions(target: MenuTarget, picture_height: f32, cx: &App) -> impl IntoElement {
-    div()
-        .absolute()
-        .top(px(TILE_PAD + picture_height - ACTION_SIZE - 6.))
-        .right(px(TILE_PAD + 6.))
-        .child(item_actions(target, cx))
 }
 
 pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {

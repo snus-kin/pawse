@@ -32,7 +32,7 @@ use crate::fuzzy::fuzzy_scored;
 use crate::library_service::{LibraryEvent, LibraryService};
 use crate::library_views::albums_view::no_matches;
 use crate::library_views::cover_grid::{self, MeasuredGrid};
-use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_menu, tile_actions};
+use crate::library_views::item_menu::{MenuTarget, item_menu};
 use crate::library_views::release_type::{Release, STORE_KEY};
 use crate::library_views::track_row::{TITLE_MIN_WIDTH, artist_column, guest_credits};
 use crate::localization::{LangChanged, tr};
@@ -1661,8 +1661,6 @@ fn release_strip(
                 .rounded(px(cover_grid::TILE_RADIUS + cover_grid::TILE_PAD))
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
-                .group(ACTIONS_GROUP)
-                .child(tile_actions(target, cover_size, cx))
                 .child(cover_thumb(
                     group.cover.as_ref(),
                     cover_size,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_menu, tile_actions};
+use crate::library_views::item_menu::{MenuTarget, item_menu};
 use gpui::{
     AnyElement, Context, ElementId, Hsla, InteractiveElement, IntoElement, ObjectFit,
     ParentElement, RenderImage, StatefulInteractiveElement, Styled, StyledImage, div, img,
@@ -237,12 +237,6 @@ fn grid_tile(
         .rounded(px(TILE_RADIUS + TILE_PAD))
         .hover(|style| style.bg(p.list_hover))
         .when(!view.show_photos, |tile| tile.text_center())
-        .group(ACTIONS_GROUP)
-        .child(tile_actions(
-            target,
-            picture_height(cover_size(p.tile_width), view.show_photos),
-            cx,
-        ))
         .child(picture)
         .child(
             div()

@@ -279,7 +279,7 @@ Owner's calls; ask before changing.
 
 ## Covers and quick actions
 
-- `item_menu.rs` — the right-click menu of an album or artist (an album's also has the cover items of `cover_actions.rs`: expand, copy, save) and `item_actions`, the play / play next / queue buttons that appear while a grid tile or list row is hovered (`ACTIONS_GROUP` names the hover group on the row; `tile_actions` lays them over the picture).
+- `item_menu.rs` — the right-click menu of an album or artist (an album's also has the cover items of `cover_actions.rs`: expand, copy, save) and `item_actions`, the play / play next / queue buttons that appear while a list row is hovered (`ACTIONS_GROUP` names the hover group on the row). Grid tiles have no buttons on the cover; they use the right-click menu.
 - The album header (`album_info.rs`) has the same three as always-visible buttons; its cover opens the expanded view on click.
 
 ## Artist page release types
