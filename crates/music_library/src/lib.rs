@@ -6949,6 +6949,68 @@ mod tests {
     }
 
     #[test]
+    fn splitting_credits_keeps_every_album_artist_resolvable() {
+        let (lib, _path) = create_test_db();
+        let mk = |path: &str, title: &str, artist: &str, aa: &str, album: &str| {
+            let mut t = scan_track(path, title);
+            t.artist_names = vec![artist.into()];
+            t.album_artist_names = if aa.is_empty() {
+                vec![]
+            } else {
+                vec![aa.into()]
+            };
+            t.album_title = Some(album.into());
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                mk("/m/1.flac", "S", "Mick Gordon", "Mick Gordon", "Doom"),
+                mk(
+                    "/m/2.flac",
+                    "D1",
+                    "Mick Gordon & Chad",
+                    "Mick Gordon & Chad",
+                    "Duets",
+                ),
+                mk(
+                    "/m/3.flac",
+                    "D2",
+                    "Mick Gordon & Chad",
+                    "Mick Gordon & Chad",
+                    "Duets",
+                ),
+                mk("/m/4.flac", "E1", "Chad & Mick Gordon", "", "Eps"),
+                mk("/m/5.flac", "E2", "Chad & Mick Gordon", "", "Eps"),
+                mk("/m/6.flac", "F1", "Mick Gordon", "", "Fs"),
+                mk("/m/7.flac", "F2", "Mick Gordon feat. Z", "", "Fs"),
+            ],
+        );
+        lib.regroup_albums().unwrap();
+        lib.resolve_album_artists().unwrap();
+        let names = |title: &str| {
+            let album = lib
+                .albums()
+                .unwrap()
+                .into_iter()
+                .find(|a| a.title == title)
+                .unwrap();
+            assert!(lib.album_artist_known(album.id).unwrap(), "{title}");
+            (album.artist_name, lib.album_artists(album.id).unwrap())
+        };
+        assert_eq!(names("Doom").1, ["Mick Gordon"]);
+        assert_eq!(names("Duets").1, ["Mick Gordon", "Chad"]);
+        assert_eq!(
+            names("Eps"),
+            (
+                "Chad".to_string(),
+                vec!["Chad".to_string(), "Mick Gordon".to_string()]
+            )
+        );
+        assert_eq!(names("Fs").1, ["Mick Gordon"]);
+    }
+
+    #[test]
     fn a_combined_credit_splits_only_when_one_of_its_artists_is_known() {
         let (lib, _path) = create_test_db();
         let track = |path: &str, title: &str, artist: &str, album: &str| {

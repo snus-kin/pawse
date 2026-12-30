@@ -1723,6 +1723,17 @@ impl SqliteLibrary {
     /// right; with neither known the combined credit stays as it is.
     fn split_combined_credits(&self, tx: &rusqlite::Transaction) -> Result<()> {
         use crate::album_artists::{is_various, split_credit};
+        let mut known: HashMap<String, i64> = HashMap::new();
+        {
+            let mut stmt = tx.prepare("SELECT id, name FROM artists ORDER BY id DESC")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (id, name) = row?;
+                known.insert(artist_key(&name), id);
+            }
+        }
         for _ in 0..8 {
             let referenced: Vec<(i64, String)> = tx
                 .prepare(
@@ -1732,41 +1743,58 @@ impl SqliteLibrary {
                 )?
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<std::result::Result<_, _>>()?;
-            let solo: HashSet<String> = referenced
-                .iter()
-                .filter(|(_, name)| !is_various(name) && split_credit(name).len() == 1)
-                .map(|(_, name)| artist_key(name))
-                .collect();
-            let mut plan: HashMap<i64, Vec<i64>> = HashMap::new();
+            let mut solo: HashSet<String> = HashSet::new();
+            let mut compound: Vec<(i64, Vec<String>)> = Vec::new();
             for (id, name) in &referenced {
-                let parts = split_credit(name);
-                if is_various(name)
-                    || parts.len() < 2
-                    || !parts.iter().any(|p| solo.contains(&artist_key(p)))
-                {
+                if is_various(name) {
                     continue;
                 }
-                let ids = parts
-                    .iter()
-                    .map(|part| self.get_or_insert_artist(tx, part))
-                    .collect::<Result<Vec<_>>>()?;
-                plan.insert(*id, ids);
+                let parts = split_credit(name);
+                if parts.len() == 1 {
+                    solo.insert(artist_key(name));
+                } else if parts.len() > 1 {
+                    compound.push((*id, parts));
+                }
+            }
+            let mut plan: HashMap<i64, Vec<i64>> = HashMap::new();
+            for (id, parts) in compound {
+                if !parts.iter().any(|p| solo.contains(&artist_key(p))) {
+                    continue;
+                }
+                let mut ids = Vec::with_capacity(parts.len());
+                for part in &parts {
+                    let key = artist_key(part);
+                    let part_id = match known.get(&key) {
+                        Some(&id) => id,
+                        None => {
+                            let name = crate::album_artists::canonical_artist_name(part);
+                            let new_id = allocate_catalog_id(tx, "artists", ARTIST_ID_HIGH)?;
+                            tx.execute(
+                                "INSERT INTO artists (id, name, sort_name) VALUES (?1, ?2, ?3)",
+                                rusqlite::params![new_id, name, compute_sort_name(name)],
+                            )?;
+                            known.insert(key, new_id);
+                            new_id
+                        }
+                    };
+                    ids.push(part_id);
+                }
+                plan.insert(id, ids);
             }
             if plan.is_empty() {
                 break;
             }
+            let marks = vec!["?"; plan.len()].join(",");
             for (table, cols, vals) in [
                 ("track_artists", ", role", ", 'main'"),
                 ("track_album_artists", "", ""),
             ] {
-                let marks = vec!["?"; plan.len()].join(",");
-                let sql = format!(
-                    "SELECT track_id, artist_id FROM {table} WHERE track_id IN \
-                     (SELECT track_id FROM {table} WHERE artist_id IN ({marks})) \
-                     ORDER BY track_id, position"
-                );
                 let rows: Vec<(i64, i64)> = tx
-                    .prepare(&sql)?
+                    .prepare(&format!(
+                        "SELECT track_id, artist_id FROM {table} WHERE track_id IN \
+                         (SELECT track_id FROM {table} WHERE artist_id IN ({marks})) \
+                         ORDER BY track_id, position"
+                    ))?
                     .query_map(rusqlite::params_from_iter(plan.keys()), |row| {
                         Ok((row.get(0)?, row.get(1)?))
                     })?
@@ -1783,20 +1811,18 @@ impl SqliteLibrary {
                         }
                     }
                 }
+                let mut delete = tx.prepare(&format!("DELETE FROM {table} WHERE track_id = ?1"))?;
+                let mut insert = tx.prepare(&format!(
+                    "INSERT INTO {table} (track_id, artist_id, position{cols}) \
+                     VALUES (?1, ?2, ?3{vals})"
+                ))?;
                 for (track, artists) in tracks {
-                    tx.execute(&format!("DELETE FROM {table} WHERE track_id = ?1"), [track])?;
+                    delete.execute([track])?;
                     for (position, artist) in artists.iter().enumerate() {
-                        tx.execute(
-                            &format!(
-                                "INSERT INTO {table} (track_id, artist_id, position{cols}) \
-                                 VALUES (?1, ?2, ?3{vals})"
-                            ),
-                            [track, *artist, position as i64],
-                        )?;
+                        insert.execute([track, *artist, position as i64])?;
                     }
                 }
             }
-            let marks = vec!["?"; plan.len()].join(",");
             tx.execute(
                 &format!(
                     "DELETE FROM artists WHERE id IN ({marks}) \
@@ -1805,6 +1831,9 @@ impl SqliteLibrary {
                 ),
                 rusqlite::params_from_iter(plan.keys()),
             )?;
+            for id in plan.keys() {
+                known.retain(|_, v| v != id);
+            }
         }
         Ok(())
     }
@@ -2735,6 +2764,7 @@ impl LibraryRepository for SqliteLibrary {
     fn resolve_album_artists(&self) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        self.split_combined_credits(&tx)?;
 
         let mut explicit: HashMap<i64, Vec<i64>> = HashMap::new();
         {
@@ -2790,7 +2820,6 @@ impl LibraryRepository for SqliteLibrary {
             }
         }
 
-        self.split_combined_credits(&tx)?;
         tx.execute("DELETE FROM album_artists", [])?;
         tx.execute("UPDATE albums SET artist_known = 0", [])?;
         {
