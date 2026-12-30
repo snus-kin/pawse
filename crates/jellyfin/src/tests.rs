@@ -457,3 +457,10 @@ fn lyrics_come_from_the_audio_item_and_a_missing_file_is_none() {
     let revoked = Stub::start(|_| (401, "text/plain", Vec::new()));
     assert_eq!(revoked.client().lyrics("a1"), Err(Error::Auth));
 }
+
+#[test]
+fn play_dates_are_written_in_iso_form() {
+    assert_eq!(super::iso_date(0), "1970-01-01T00:00:00Z");
+    assert_eq!(super::iso_date(1_709_296_205), "2024-03-01T12:30:05Z");
+    assert_eq!(super::iso_date(1_709_251_199), "2024-02-29T23:59:59Z");
+}

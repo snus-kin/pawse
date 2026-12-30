@@ -67,8 +67,8 @@ impl ServerKind {
 
     pub fn reports_plays(self) -> bool {
         match self {
-            ServerKind::Subsonic => true,
-            ServerKind::Jellyfin | ServerKind::Dlna | ServerKind::Torrent => false,
+            ServerKind::Subsonic | ServerKind::Jellyfin => true,
+            ServerKind::Dlna | ServerKind::Torrent => false,
         }
     }
 

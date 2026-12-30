@@ -327,6 +327,28 @@ impl Client {
             .collect())
     }
 
+    /// Counts one play of an item, dated `played_at` (Unix seconds). The date is
+    /// what makes the server add to its play count and not only mark it played.
+    pub fn mark_played(&self, item_id: &str, played_at: u64) -> Result<(), Error> {
+        let date = iso_date(played_at);
+        let current = format!("/UserPlayedItems/{}", encode(item_id));
+        let params = [("userId", self.user_id.as_str()), ("datePlayed", &date)];
+        let Some(first) = self.send_favorite(&current, &params, true)? else {
+            return Ok(());
+        };
+        // Servers before 10.9.
+        let legacy = format!(
+            "/Users/{}/PlayedItems/{}",
+            encode(&self.user_id),
+            encode(item_id)
+        );
+        match self.send_favorite(&legacy, &[("datePlayed", &date)], true)? {
+            None => Ok(()),
+            Some(404) if first == 404 => Err(Error::NotFound(format!("PlayedItems: {item_id}"))),
+            Some(status) => Err(Error::Server(format!("PlayedItems: HTTP {status}"))),
+        }
+    }
+
     pub fn set_favorite(&self, item_id: &str, favorite: bool) -> Result<(), Error> {
         let current = format!("/UserFavoriteItems/{}", encode(item_id));
         let Some(first) = self.send_favorite(&current, &[("userId", &self.user_id)], favorite)?
@@ -638,6 +660,26 @@ fn encode(segment: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Unix seconds as `2024-03-01T12:30:05Z`.
+fn iso_date(seconds: u64) -> String {
+    let (days, time) = (seconds / 86_400, seconds % 86_400);
+    // Count from 1 March 0000, so that a leap day ends its year.
+    let days = days + 719_468;
+    let (era, of_era) = (days / 146_097, days % 146_097);
+    let year_of_era = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = era * 400 + year_of_era + u64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time / 3_600,
+        time / 60 % 60,
+        time % 60
+    )
 }
 
 #[cfg(test)]

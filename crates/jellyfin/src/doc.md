@@ -75,5 +75,5 @@ Not here: `Item` → `RemoteSong`, `Error` → `RemoteError` and the lyrics conv
 
 ## Not implemented
 
-Reporting plays back to the server, picking individual music libraries, Quick Connect, logging
+Playback sessions (now playing; a finished play is only marked), picking individual music libraries, Quick Connect, logging
 the session out when a server is removed.
