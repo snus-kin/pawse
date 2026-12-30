@@ -97,7 +97,18 @@ fn genre_track_order(sort: GenreSort, desc: bool) -> String {
 
 fn artist_membership_sql(grouping: ArtistGrouping) -> &'static str {
     match grouping {
-        ArtistGrouping::TrackArtist => "SELECT artist_id, track_id, position FROM track_artists",
+        ArtistGrouping::TrackArtist => {
+            "SELECT artist_id, track_id, position FROM track_artists \
+             UNION ALL \
+             SELECT x.artist_id, x.track_id, x.position FROM ( \
+                 SELECT artist_id, track_id, position FROM track_album_artists \
+                 UNION ALL \
+                 SELECT aa.artist_id, t.id, aa.position FROM tracks t \
+                 JOIN albums al ON al.id = t.album_id AND al.artist_known = 1 \
+                 JOIN album_artists aa ON aa.album_id = al.id \
+                 WHERE NOT EXISTS (SELECT 1 FROM track_album_artists y WHERE y.track_id = t.id) \
+             ) x JOIN artists va ON va.id = x.artist_id AND va.name = 'Various Artists'"
+        }
         ArtistGrouping::AlbumArtist => {
             "SELECT artist_id, track_id, position FROM track_album_artists \
              UNION ALL \
@@ -303,7 +314,7 @@ impl StableIds {
 }
 
 fn artist_key(name: &str) -> String {
-    name.to_lowercase()
+    crate::album_artists::canonical_artist_name(name).to_lowercase()
 }
 
 pub fn clean_album_title(title: Option<String>) -> Option<String> {
@@ -1708,7 +1719,98 @@ impl SqliteLibrary {
         Ok(id)
     }
 
+    /// "X & Y" becomes X and Y once X or Y is already an artist in its own
+    /// right; with neither known the combined credit stays as it is.
+    fn split_combined_credits(&self, tx: &rusqlite::Transaction) -> Result<()> {
+        use crate::album_artists::{is_various, split_credit};
+        for _ in 0..8 {
+            let referenced: Vec<(i64, String)> = tx
+                .prepare(
+                    "SELECT id, name FROM artists WHERE id IN \
+                     (SELECT artist_id FROM track_artists \
+                      UNION SELECT artist_id FROM track_album_artists)",
+                )?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<std::result::Result<_, _>>()?;
+            let solo: HashSet<String> = referenced
+                .iter()
+                .filter(|(_, name)| !is_various(name) && split_credit(name).len() == 1)
+                .map(|(_, name)| artist_key(name))
+                .collect();
+            let mut plan: HashMap<i64, Vec<i64>> = HashMap::new();
+            for (id, name) in &referenced {
+                let parts = split_credit(name);
+                if is_various(name)
+                    || parts.len() < 2
+                    || !parts.iter().any(|p| solo.contains(&artist_key(p)))
+                {
+                    continue;
+                }
+                let ids = parts
+                    .iter()
+                    .map(|part| self.get_or_insert_artist(tx, part))
+                    .collect::<Result<Vec<_>>>()?;
+                plan.insert(*id, ids);
+            }
+            if plan.is_empty() {
+                break;
+            }
+            for (table, cols, vals) in [
+                ("track_artists", ", role", ", 'main'"),
+                ("track_album_artists", "", ""),
+            ] {
+                let marks = vec!["?"; plan.len()].join(",");
+                let sql = format!(
+                    "SELECT track_id, artist_id FROM {table} WHERE track_id IN \
+                     (SELECT track_id FROM {table} WHERE artist_id IN ({marks})) \
+                     ORDER BY track_id, position"
+                );
+                let rows: Vec<(i64, i64)> = tx
+                    .prepare(&sql)?
+                    .query_map(rusqlite::params_from_iter(plan.keys()), |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?
+                    .collect::<std::result::Result<_, _>>()?;
+                let mut tracks: Vec<(i64, Vec<i64>)> = Vec::new();
+                for (track, artist) in rows {
+                    if tracks.last().is_none_or(|(t, _)| *t != track) {
+                        tracks.push((track, Vec::new()));
+                    }
+                    let list = &mut tracks.last_mut().unwrap().1;
+                    for id in plan.get(&artist).map_or(vec![artist], Clone::clone) {
+                        if !list.contains(&id) {
+                            list.push(id);
+                        }
+                    }
+                }
+                for (track, artists) in tracks {
+                    tx.execute(&format!("DELETE FROM {table} WHERE track_id = ?1"), [track])?;
+                    for (position, artist) in artists.iter().enumerate() {
+                        tx.execute(
+                            &format!(
+                                "INSERT INTO {table} (track_id, artist_id, position{cols}) \
+                                 VALUES (?1, ?2, ?3{vals})"
+                            ),
+                            [track, *artist, position as i64],
+                        )?;
+                    }
+                }
+            }
+            let marks = vec!["?"; plan.len()].join(",");
+            tx.execute(
+                &format!(
+                    "DELETE FROM artists WHERE id IN ({marks}) \
+                     AND id NOT IN (SELECT artist_id FROM track_artists \
+                                    UNION SELECT artist_id FROM track_album_artists)"
+                ),
+                rusqlite::params_from_iter(plan.keys()),
+            )?;
+        }
+        Ok(())
+    }
+
     fn get_or_insert_artist(&self, tx: &rusqlite::Transaction, name: &str) -> Result<i64> {
+        let name = crate::album_artists::canonical_artist_name(name);
         let sort_name = compute_sort_name(name);
         let key = artist_key(name);
         let existing = {
@@ -2265,12 +2367,13 @@ impl LibraryRepository for SqliteLibrary {
                      WHERE aa.artist_id IN (SELECT artist_id FROM missing) \
              ) \
              SELECT a.id, a.name FROM artists a \
-             WHERE NOT EXISTS (SELECT 1 FROM artist_info i WHERE i.name = a.name) \
+             WHERE a.name <> 'Various Artists' AND (\
+             NOT EXISTS (SELECT 1 FROM artist_info i WHERE i.name = a.name) \
              OR a.id IN ( \
                  SELECT c.artist_id FROM credited c \
                  JOIN missing ms ON ms.artist_id = c.artist_id \
                  JOIN media_items m ON m.id = c.item_id \
-                 WHERE m.updated_at >= ms.fetched_at AND m.updated_at <= ?1) \
+                 WHERE m.updated_at >= ms.fetched_at AND m.updated_at <= ?1)) \
              ORDER BY a.sort_name, a.id",
         )?;
         let rows = stmt.query_map([unix_now()], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -2687,6 +2790,7 @@ impl LibraryRepository for SqliteLibrary {
             }
         }
 
+        self.split_combined_credits(&tx)?;
         tx.execute("DELETE FROM album_artists", [])?;
         tx.execute("UPDATE albums SET artist_known = 0", [])?;
         {
@@ -4885,6 +4989,7 @@ impl ScanSession {
     }
 
     fn resolve_artist(&mut self, name: &str) -> Result<i64> {
+        let name = crate::album_artists::canonical_artist_name(name);
         let key = artist_key(name);
         if let Some(&id) = self.artist_cache.get(&key) {
             return Ok(id);

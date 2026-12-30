@@ -132,6 +132,8 @@ struct ReleaseLayout<'a> {
     show_full: bool,
     grid: Grid,
     release_kinds: &'a HashMap<String, String>,
+    /// Various Artists: sections are years, not release types.
+    by_year: bool,
 }
 
 const RELEASE_HEADER_HEIGHT: f32 = 44.;
@@ -308,6 +310,7 @@ impl GroupedTracksView {
                 show_full: false,
                 grid,
                 release_kinds: &HashMap::new(),
+                by_year: music_library::album_artists::is_various(&title),
             }),
         );
 
@@ -513,6 +516,7 @@ impl GroupedTracksView {
             show_full: self.show_full_albums,
             grid: self.grid,
             release_kinds: &self.release_kinds,
+            by_year: music_library::album_artists::is_various(&self.title),
         });
         let (items, sizes) = Self::build_items(&self.groups, tr(), header, release);
         self.items = items;
@@ -576,8 +580,35 @@ impl GroupedTracksView {
             show_full,
             grid,
             release_kinds,
+            by_year,
         }) = release
         {
+            if by_year {
+                let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
+                let mut years: Vec<(Option<&SharedString>, Vec<usize>)> = Vec::new();
+                for (i, g) in groups.iter().enumerate() {
+                    let year = g.year_label.as_ref();
+                    match years.iter_mut().find(|(y, _)| *y == year) {
+                        Some((_, members)) => members.push(i),
+                        None => years.push((year, vec![i])),
+                    }
+                }
+                // newest first, undated last
+                years.sort_by(|a, b| {
+                    let key = |y: Option<&SharedString>| y.map(|y| y.to_string());
+                    (b.0.is_some().cmp(&a.0.is_some())).then(key(b.0).cmp(&key(a.0)))
+                });
+                for (year, members) in years {
+                    let label = year.cloned().unwrap_or_else(|| strings.unknown.clone());
+                    items.push(ItemKind::TypeHeader(label));
+                    sizes.push(size(px(300.), px(RELEASE_HEADER_HEIGHT)));
+                    for row in members.chunks(grid.columns) {
+                        items.push(ItemKind::Strip(row.to_vec()));
+                        sizes.push(size(px(300.), px(strip)));
+                    }
+                }
+                return (items, sizes);
+            }
             let kinds: Vec<Release> = groups
                 .iter()
                 .map(|g| {

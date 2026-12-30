@@ -5949,8 +5949,12 @@ mod tests {
         );
 
         let by_track = lib.artists(ArtistGrouping::TrackArtist).unwrap();
-        assert_eq!(count_of(&by_track, band), Some(1));
-        assert_eq!(count_of(&by_track, featuring), Some(1));
+        assert_eq!(count_of(&by_track, band), Some(2));
+        assert_eq!(
+            count_of(&by_track, featuring),
+            None,
+            "split into Band and Guest"
+        );
         assert_eq!(count_of(&by_track, NO_METADATA_ARTIST_ID), Some(1));
     }
 
@@ -6945,6 +6949,88 @@ mod tests {
     }
 
     #[test]
+    fn a_combined_credit_splits_only_when_one_of_its_artists_is_known() {
+        let (lib, _path) = create_test_db();
+        let track = |path: &str, title: &str, artist: &str, album: &str| {
+            let mut t = scan_track(path, title);
+            t.artist_names = vec![artist.into()];
+            t.album_title = Some(album.into());
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track("/m/solo.flac", "Solo", "Mick Gordon", "Doom"),
+                track(
+                    "/m/duet.flac",
+                    "Duet",
+                    "Chad Mossholder & Mick Gordon",
+                    "Duets",
+                ),
+                track(
+                    "/m/guest.flac",
+                    "Guest",
+                    "Mick Gordon (feat. Ann Other)",
+                    "Guests",
+                ),
+                track("/m/pair.flac", "Pair", "Hall & Oates", "Pairs"),
+            ],
+        );
+        lib.resolve_album_artists().unwrap();
+        lib.resolve_album_artists().unwrap();
+        let listed: Vec<(String, i64)> = lib
+            .artists(ArtistGrouping::TrackArtist)
+            .unwrap()
+            .into_iter()
+            .map(|a| (a.name, a.track_count))
+            .collect();
+        let count = |name: &str| listed.iter().find(|(n, _)| n == name).map(|(_, c)| *c);
+        assert_eq!(count("Mick Gordon"), Some(3), "{listed:?}");
+        assert_eq!(count("Chad Mossholder"), Some(1));
+        assert_eq!(count("Ann Other"), Some(1));
+        assert_eq!(count("Hall & Oates"), Some(1), "no known part, no split");
+        assert_eq!(listed.len(), 4, "{listed:?}");
+    }
+
+    #[test]
+    fn various_spellings_share_one_artist_named_various_artists() {
+        let (lib, _path) = create_test_db();
+        let on = |path: &str, title: &str, album_artist: &str| {
+            let mut t = scan_track(path, title);
+            t.artist_names = vec![title.into()];
+            t.album_artist_names = vec![album_artist.into()];
+            t.album_title = Some("Comp".into());
+            t
+        };
+        scan(
+            &lib,
+            vec![on("/m/a.flac", "A", "Various"), on("/m/b.flac", "B", "VA")],
+        );
+        lib.resolve_album_artists().unwrap();
+        let listed = lib.artists(ArtistGrouping::AlbumArtist).unwrap();
+        let various: Vec<_> = listed
+            .iter()
+            .filter(|a| a.name == "Various Artists")
+            .collect();
+        assert_eq!(various.len(), 1, "{listed:?}");
+        assert_eq!(various[0].track_count, 2);
+        assert_eq!(listed.len(), 1);
+        let by_track = lib.artists(ArtistGrouping::TrackArtist).unwrap();
+        let va = by_track.iter().find(|a| a.name == "Various Artists");
+        assert_eq!(
+            va.map(|a| a.track_count),
+            Some(2),
+            "listed under track artists too"
+        );
+        assert!(
+            lib.artists_without_info()
+                .unwrap()
+                .iter()
+                .all(|(_, n)| n != "Various Artists")
+        );
+    }
+
+    #[test]
     fn a_featured_credit_leads_to_its_listed_artist_but_a_compilation_guest_does_not() {
         let (lib, _path) = create_test_db();
         let track = |path: &str, title: &str, artist: &str, album_artist: &str, album: &str| {
@@ -6995,43 +7081,27 @@ mod tests {
                 .into_iter()
                 .chain(lib.artists(ArtistGrouping::AlbumArtist).unwrap())
                 .find(|a| a.name == name)
-                .unwrap()
+                .unwrap_or_else(|| panic!("no artist {name}"))
                 .id
         };
-        let track_id = |title: &str| id_of_title(&lib, title);
-        let listed = |title: &str, credit: &str, grouping| {
-            lib.listed_artist_for_credit(track_id(title), id_of(credit), grouping)
+        let has = |name: &str| {
+            lib.artists(ArtistGrouping::TrackArtist)
                 .unwrap()
+                .iter()
+                .any(|a| a.name == name)
         };
-
+        assert!(!has("Samurai feat. Refused") && has("Refused"));
+        assert!(!has("Mick Gordon & Chad Mossholder") && has("Chad Mossholder"));
+        let theme = id_of_title(&lib, "Theme");
         assert_eq!(
-            listed(
-                "Chippin' in",
-                "Samurai feat. Refused",
+            lib.listed_artist_for_credit(
+                theme,
+                id_of("Martin Stig Andersen"),
                 ArtistGrouping::AlbumArtist
-            ),
-            Some(id_of("Samurai"))
-        );
-        assert_eq!(
-            listed(
-                "Fight",
-                "Mick Gordon & Chad Mossholder",
-                ArtistGrouping::AlbumArtist
-            ),
-            Some(id_of("Mick Gordon"))
-        );
-        assert_eq!(
-            listed("Theme", "Martin Stig Andersen", ArtistGrouping::AlbumArtist),
+            )
+            .unwrap(),
             None,
             "a compilation guest keeps their own page"
-        );
-        assert_eq!(
-            listed(
-                "Chippin' in",
-                "Samurai feat. Refused",
-                ArtistGrouping::TrackArtist
-            ),
-            Some(id_of("Samurai feat. Refused"))
         );
     }
 

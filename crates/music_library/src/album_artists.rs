@@ -42,9 +42,122 @@ fn is_join_marker(rest: &str) -> bool {
     word_end < trimmed.len() && JOIN_WORDS.contains(&word.as_str())
 }
 
+pub const VARIOUS_ARTISTS: &str = "Various Artists";
+
+const VARIOUS_ALIASES: [&str; 17] = [
+    "various artists",
+    "various artist",
+    "various",
+    "va",
+    "v.a.",
+    "v.a",
+    "v/a",
+    "v. a.",
+    "verschiedene",
+    "verschiedene interpreten",
+    "varios artistas",
+    "varios",
+    "artistes divers",
+    "artistes variés",
+    "divers",
+    "artisti vari",
+    "diversos",
+];
+
+pub fn is_various(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    VARIOUS_ALIASES.contains(&name.as_str())
+}
+
+/// The one spelling every "Various"/"VA"/"Verschiedene" credit is stored under.
+pub fn canonical_artist_name(name: &str) -> &str {
+    if is_various(name) {
+        VARIOUS_ARTISTS
+    } else {
+        name
+    }
+}
+
+const SPLITTERS: [&str; 14] = [
+    " & ",
+    " and ",
+    " + ",
+    " x ",
+    " vs. ",
+    " vs ",
+    " versus ",
+    " with ",
+    " feat. ",
+    " feat ",
+    " ft. ",
+    " ft ",
+    " featuring ",
+    " / ",
+];
+
+fn opens_guest_credit(rest: &str) -> bool {
+    ["feat", "ft", "featuring", "with"].iter().any(|word| {
+        rest.strip_prefix(word)
+            .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
+/// The individual artists named by a combined credit such as "X & Y",
+/// "X feat. Y", "X (with Y)" or "X, Y; Z". A plain name comes back whole.
+pub fn split_credit(name: &str) -> Vec<String> {
+    let mut text = String::with_capacity(name.len());
+    let mut bracketed = false;
+    for (i, c) in name.char_indices() {
+        let guest =
+            matches!(c, '(' | '[') && opens_guest_credit(&name[i + 1..].to_ascii_lowercase());
+        bracketed |= guest;
+        text.push(if guest { ' ' } else { c });
+    }
+    let lower = text.to_ascii_lowercase();
+    let mut parts = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < lower.len() {
+        let rest = &lower[i..];
+        let hit = SPLITTERS
+            .iter()
+            .find(|sep| rest.starts_with(**sep))
+            .map(|sep| sep.len())
+            .or_else(|| {
+                let comma = rest.starts_with(", ") || rest.starts_with("; ");
+                // "Tyler, The Creator" is one name
+                (comma && !rest[2..].starts_with("the ")).then_some(2)
+            });
+        match hit {
+            Some(len) => {
+                parts.push(&text[start..i]);
+                start = i + len;
+                i = start;
+            }
+            None => i += 1,
+        }
+    }
+    parts.push(&text[start..]);
+    parts
+        .into_iter()
+        .map(|p| match bracketed {
+            true => p.trim().trim_end_matches([')', ']']).trim().to_string(),
+            false => p.trim().to_string(),
+        })
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
 pub(crate) fn is_credit_of(primary: &str, other: &str) -> bool {
+    if is_various(primary) || is_various(other) {
+        return is_various(primary) && is_various(other);
+    }
     let (primary, other) = (primary.to_lowercase(), other.to_lowercase());
-    other == primary || (other.starts_with(&primary) && is_join_marker(&other[primary.len()..]))
+    if other == primary || (other.starts_with(&primary) && is_join_marker(&other[primary.len()..]))
+    {
+        return true;
+    }
+    let parts = split_credit(&other);
+    parts.len() > 1 && parts.contains(&primary)
 }
 
 fn ids(artists: &[(i64, String)]) -> Vec<i64> {
@@ -237,5 +350,50 @@ mod tests {
             derived(&[], false)
         );
         assert_eq!(derive_album_artists(&[]), derived(&[], false));
+    }
+
+    #[test]
+    fn credits_split_on_every_common_separator() {
+        for (credit, want) in [
+            ("X & Y", vec!["X", "Y"]),
+            ("Y and X", vec!["Y", "X"]),
+            ("X feat. Y", vec!["X", "Y"]),
+            ("X (ft. Y)", vec!["X", "Y"]),
+            ("X [featuring Y]", vec!["X", "Y"]),
+            ("X, Y; Z", vec!["X", "Y", "Z"]),
+            ("X / Y", vec!["X", "Y"]),
+            ("X x Y", vec!["X", "Y"]),
+            ("X vs. Y", vec!["X", "Y"]),
+            ("AC/DC", vec!["AC/DC"]),
+            ("Tyler, The Creator", vec!["Tyler, The Creator"]),
+            ("Artist (UK)", vec!["Artist (UK)"]),
+            ("Andy", vec!["Andy"]),
+        ] {
+            assert_eq!(split_credit(credit), want, "{credit}");
+        }
+    }
+
+    #[test]
+    fn the_artist_may_come_anywhere_in_the_credit() {
+        assert!(is_credit_of("x", "Y & X"));
+        assert!(is_credit_of("X", "Y (feat. X)"));
+        assert!(!is_credit_of("X", "Y & Xavier"));
+    }
+
+    #[test]
+    fn various_artists_spellings_are_one_artist_and_never_a_credit_part() {
+        for alias in [
+            "Various",
+            "VA",
+            "V.A.",
+            "v/a",
+            "Verschiedene",
+            " Various Artists ",
+        ] {
+            assert_eq!(canonical_artist_name(alias), VARIOUS_ARTISTS, "{alias}");
+        }
+        assert_eq!(canonical_artist_name("Vampire Weekend"), "Vampire Weekend");
+        assert!(is_credit_of("VA", "Various Artists"));
+        assert!(!is_credit_of("Various Artists", "Various Artists & X"));
     }
 }
