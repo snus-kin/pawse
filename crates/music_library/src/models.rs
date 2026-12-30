@@ -213,6 +213,10 @@ pub struct RemoteSong {
     pub start_offset_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gain_db: Option<f32>,
+    /// The server's own history of the song: Unix seconds and a play count.
+    pub added_at: Option<i64>,
+    pub play_count: Option<u32>,
+    pub last_played_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

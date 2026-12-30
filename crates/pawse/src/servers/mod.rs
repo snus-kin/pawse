@@ -197,6 +197,52 @@ pub struct Peers {
     pub known: u32,
 }
 
+/// Unix seconds of an ISO 8601 date, as servers send them.
+pub(crate) fn unix_seconds(text: &str) -> Option<i64> {
+    let number = |from: usize, to: usize| text.get(from..to)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || year < 1970 {
+        return None;
+    }
+    let time = number(11, 13).unwrap_or(0) * 3600
+        + number(14, 16).unwrap_or(0) * 60
+        + number(17, 19).unwrap_or(0);
+    // The zone, if any, follows the seconds and their fraction.
+    let zone = text.get(19..).and_then(|rest| {
+        let at = rest.find(['+', '-'])?;
+        let hours: i64 = rest.get(at + 1..at + 3)?.parse().ok()?;
+        let minutes: i64 = rest.get(at + 4..at + 6)?.parse().ok()?;
+        let sign = if rest.as_bytes()[at] == b'-' { -1 } else { 1 };
+        Some(sign * (hours * 3600 + minutes * 60))
+    });
+    // Days since 1970, counting years from March so leap days fall at the end.
+    let year = if month <= 2 { year - 1 } else { year };
+    let month = (month + 9) % 12;
+    let days =
+        year * 365 + year / 4 - year / 100 + year / 400 + (month * 306 + 5) / 10 + day - 719_469;
+    Some(days * 86_400 + time - zone.unwrap_or(0))
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::unix_seconds;
+
+    #[test]
+    fn server_dates_become_unix_seconds() {
+        assert_eq!(unix_seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(
+            unix_seconds("2024-03-01T12:30:05.123456789Z"),
+            Some(1_709_296_205)
+        );
+        assert_eq!(
+            unix_seconds("2024-03-01T13:30:05.1+01:00"),
+            Some(1_709_296_205)
+        );
+        assert_eq!(unix_seconds("0001-01-01T00:00:00Z"), None);
+        assert_eq!(unix_seconds("yesterday"), None);
+    }
+}
+
 pub trait ServerClient: Send + Sync {
     fn ping(&self) -> Result<(), RemoteError>;
     fn songs(&self) -> Result<Vec<RemoteSong>, RemoteError>;
