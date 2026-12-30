@@ -16,16 +16,17 @@ use spectrum::{Analyzer, MAX_WINDOW, Settings};
 
 use crate::frame_grid;
 use crate::services::Services;
-use crate::settings_store::{MeterModule, SettingsStore, SpectrumFrameRate};
+use crate::settings_store::{MeterModule, MeterOptions, SettingsStore, SpectrumFrameRate};
 use crate::theme_colors::Colors;
 
 const IDLE_POLL: Duration = Duration::from_millis(250);
 const LATENCY_REFRESH: Duration = Duration::from_secs(3);
 const HIDDEN_AFTER: Duration = Duration::from_secs(1);
-const POINTS: usize = 256;
+const POINTS: usize = 512;
+/// Enough for the most buckets the spectrogram offers.
+const SPECTROGRAM_POINTS: usize = 768;
 const RELEASE_SECONDS: f32 = 0.16;
 
-const BANDS: usize = 64;
 const SPECTROGRAM_RATE: f32 = 50.;
 const SPECTROGRAM_HISTORY: usize = 600;
 const SPECTROGRAM_RANGE: (f32, f32) = (-78., -18.);
@@ -55,19 +56,26 @@ impl Block {
 /// What the painter reads: the meters and the newest stretch of the signal.
 struct Feed {
     analyzer: Analyzer,
+    /// Unsmoothed, so the spectrogram stays sharp whatever the spectrum shows.
+    fine: Analyzer,
+    buckets: usize,
     meters: Meters,
     left: Vec<f32>,
     right: Vec<f32>,
     rate: u32,
-    spectrogram: VecDeque<[u8; BANDS]>,
+    spectrogram: VecDeque<Vec<u8>>,
 }
 
 impl Feed {
     fn new() -> Self {
         let mut analyzer = Analyzer::new();
         analyzer.set_points(POINTS);
+        let mut fine = Analyzer::new();
+        fine.set_points(SPECTROGRAM_POINTS);
         Self {
             analyzer,
+            fine,
+            buckets: usize::from(MeterOptions::default().spectrogram_buckets),
             meters: Meters::default(),
             left: vec![0.; MAX_WINDOW],
             right: vec![0.; MAX_WINDOW],
@@ -89,30 +97,40 @@ impl Feed {
         for (slot, (l, r)) in self.analyzer.signal_tail_mut(rate).iter_mut().zip(tail) {
             *slot = (l + r) / 2.;
         }
+        let tail = self.left[MAX_WINDOW - len..]
+            .iter()
+            .zip(&self.right[MAX_WINDOW - len..]);
+        for (slot, (l, r)) in self.fine.signal_tail_mut(rate).iter_mut().zip(tail) {
+            *slot = (l + r) / 2.;
+        }
     }
 
     fn scroll(&mut self, columns: usize) {
         if columns == 0 {
             return;
         }
-        let levels = self.analyzer.levels();
+        let levels = self.fine.levels();
         let (floor, ceiling) = SPECTROGRAM_RANGE;
-        let column: [u8; BANDS] = std::array::from_fn(|band| {
-            let from = band * levels.len() / BANDS;
-            let to = ((band + 1) * levels.len() / BANDS).max(from + 1);
-            let db = levels[from..to].iter().copied().fold(floor, f32::max);
-            (((db - floor) / (ceiling - floor)).clamp(0., 1.) * 255.) as u8
-        });
+        let buckets = self.buckets;
+        let column: Vec<u8> = (0..buckets)
+            .map(|band| {
+                let from = band * levels.len() / buckets;
+                let to = ((band + 1) * levels.len() / buckets).max(from + 1);
+                let db = levels[from..to].iter().copied().fold(floor, f32::max);
+                (((db - floor) / (ceiling - floor)).clamp(0., 1.) * 255.) as u8
+            })
+            .collect();
         for _ in 0..columns {
             if self.spectrogram.len() == SPECTROGRAM_HISTORY {
                 self.spectrogram.pop_front();
             }
-            self.spectrogram.push_back(column);
+            self.spectrogram.push_back(column.clone());
         }
     }
 
     fn is_settled(&self) -> bool {
         self.analyzer.is_settled(true)
+            && self.fine.is_settled(true)
             && self.meters.is_quiet()
             && self.spectrogram.iter().flatten().all(|&level| level == 0)
     }
@@ -121,6 +139,7 @@ impl Feed {
 pub struct MetersView {
     feed: Feed,
     modules: Vec<MeterModule>,
+    options: MeterOptions,
     period: Duration,
     window_active: bool,
     tap: Option<Arc<SignalTap>>,
@@ -143,6 +162,7 @@ impl MetersView {
         let mut view = Self {
             feed: Feed::new(),
             modules: Vec::new(),
+            options: MeterOptions::default(),
             period: frame_grid::FAST,
             window_active: true,
             tap: None,
@@ -195,13 +215,24 @@ impl MetersView {
             tilt_db_per_octave: store.spectrum_tilt().db_per_octave(),
             release_seconds: RELEASE_SECONDS,
         });
+        self.feed.fine.set_settings(Settings {
+            smoothing_octaves: 1. / 48.,
+            tilt_db_per_octave: store.spectrum_tilt().db_per_octave(),
+            release_seconds: 0.05,
+        });
         self.period = match store.spectrum_frame_rate() {
             SpectrumFrameRate::HighRefresh => frame_grid::FASTEST,
             SpectrumFrameRate::Smooth => frame_grid::FAST,
             SpectrumFrameRate::Efficient => frame_grid::SLOW,
         };
-        if self.modules != store.meter_modules() {
-            self.modules = store.meter_modules().to_vec();
+        let (modules, options) = (store.meter_modules(), store.meter_options());
+        let buckets = usize::from(options.spectrogram_buckets).clamp(1, SPECTROGRAM_POINTS);
+        if self.feed.buckets != buckets {
+            self.feed.buckets = buckets;
+            self.feed.spectrogram.clear();
+        }
+        if self.modules != modules || self.options != options {
+            (self.modules, self.options) = (modules, options);
             cx.notify();
         }
     }
@@ -282,7 +313,9 @@ impl MetersView {
                 self.feed.meters.silence(dt);
             }
         }
-        self.feed.analyzer.update(heard.map(|(rate, _)| rate), dt);
+        let rate = heard.map(|(rate, _)| rate);
+        self.feed.analyzer.update(rate, dt);
+        self.feed.fine.update(rate, dt);
         self.scroll_debt += dt * SPECTROGRAM_RATE;
         let columns = self.scroll_debt as usize;
         self.scroll_debt -= columns as f32;
@@ -331,6 +364,7 @@ impl Render for MetersView {
                         paint::draw(
                             &this.feed,
                             &this.modules,
+                            this.options,
                             palette,
                             &font,
                             bounds,
