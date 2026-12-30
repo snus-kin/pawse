@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use music_library::{
@@ -152,7 +152,7 @@ pub fn offline_servers(
 const APPLY_ATTEMPTS: usize = 4;
 const COVER_APPLY_ATTEMPTS: usize = 20;
 const APPLY_RETRY: Duration = Duration::from_secs(2);
-const COVER_FETCHERS: usize = 4;
+const COVER_FETCHERS: usize = 8;
 const COVER_BATCH: usize = 2_000;
 const COVER_STORE_EVERY: Duration = Duration::from_secs(10);
 const COVER_REMOVAL_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -490,6 +490,35 @@ pub fn fetch_covers(
     fetch_covers_by(repo, work, CoverPace::default(), progress)
 }
 
+/// What a fetch thread hands back: the picture already hashed and thumbnailed, so
+/// the thread that stores covers never waits on image decoding.
+enum Fetched {
+    Empty,
+    Cover {
+        hash: String,
+        /// `None` when a cover with this hash was already thumbnailed.
+        thumbs: Option<music_library::thumbnail::Thumbnails>,
+    },
+    Undecodable(String),
+}
+
+fn prepare_cover(bytes: Vec<u8>, thumbnailed: &Mutex<HashSet<String>>) -> Fetched {
+    if bytes.is_empty() {
+        return Fetched::Empty;
+    }
+    let hash = music_library::sha256_hex(&bytes);
+    if thumbnailed.lock().unwrap().contains(&hash) {
+        return Fetched::Cover { hash, thumbs: None };
+    }
+    match music_library::thumbnail::generate_thumbnails(&bytes) {
+        Ok(thumbs) => Fetched::Cover {
+            hash,
+            thumbs: Some(thumbs),
+        },
+        Err(e) => Fetched::Undecodable(e.to_string()),
+    }
+}
+
 fn fetch_covers_by(
     repo: &dyn LibraryRepository,
     work: CoverWork,
@@ -506,12 +535,14 @@ fn fetch_covers_by(
     progress(0, total);
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
-    let (tx, rx) = flume::bounded::<(usize, Result<Vec<u8>, RemoteError>)>(COVER_FETCHERS * 2);
+    let thumbnailed: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+    let (tx, rx) = flume::bounded::<(usize, Result<Fetched, RemoteError>)>(COVER_FETCHERS * 2);
     let mut batch = CoverBatch::default();
     let mut changed = false;
     std::thread::scope(|scope| {
         for _ in 0..COVER_FETCHERS.min(total) {
-            let (tx, next, stop, wanted, client) = (tx.clone(), &next, &stop, &wanted, &*client);
+            let (tx, next, stop, wanted, client, thumbnailed) =
+                (tx.clone(), &next, &stop, &wanted, &*client, &thumbnailed);
             let spawned = std::thread::Builder::new()
                 .name("cover-fetch".into())
                 .spawn_scoped(scope, move || {
@@ -520,8 +551,9 @@ fn fetch_covers_by(
                         let Some(cover) = wanted.get(place) else {
                             break;
                         };
-                        let result =
-                            client.cover_art(&cover.key, music_library::thumbnail::LARGE_SIZE);
+                        let result = client
+                            .cover_art(&cover.key, music_library::thumbnail::LARGE_SIZE)
+                            .map(|bytes| prepare_cover(bytes, thumbnailed));
                         if tx.send((place, result)).is_err() {
                             break;
                         }
@@ -532,7 +564,6 @@ fn fetch_covers_by(
             }
         }
         drop(tx);
-        let mut thumbnailed: HashSet<String> = HashSet::new();
         let mut done = 0usize;
         let mut unreachable = 0usize;
         let mut reported = Instant::now();
@@ -575,35 +606,30 @@ fn fetch_covers_by(
             done += 1;
             let key = &wanted[place].key;
             let hash = match result {
-                Ok(bytes) if !bytes.is_empty() => {
+                Ok(Fetched::Cover { hash, thumbs }) => {
                     unreachable = 0;
-                    let hash = music_library::sha256_hex(&bytes);
-                    if thumbnailed.contains(&hash) {
-                        Some(hash)
-                    } else {
-                        match music_library::thumbnail::generate_thumbnails(&bytes) {
-                            Ok(thumbs) => {
-                                thumbnailed.insert(hash.clone());
-                                batch.covers.push(RemoteCover {
-                                    hash: hash.clone(),
-                                    small: thumbs.small,
-                                    large: thumbs.large,
-                                    source_path: music_library::remote::cover_source(
-                                        kind.as_str(),
-                                        source_id,
-                                        key,
-                                    ),
-                                });
-                                Some(hash)
-                            }
-                            Err(e) => {
-                                log::warn!("{} cover {key} not decoded: {e}", kind.title());
-                                None
-                            }
-                        }
+                    if let Some(thumbs) = thumbs
+                        && thumbnailed.lock().unwrap().insert(hash.clone())
+                    {
+                        batch.covers.push(RemoteCover {
+                            hash: hash.clone(),
+                            small: thumbs.small,
+                            large: thumbs.large,
+                            source_path: music_library::remote::cover_source(
+                                kind.as_str(),
+                                source_id,
+                                key,
+                            ),
+                        });
                     }
+                    Some(hash)
                 }
-                Ok(_) => {
+                Ok(Fetched::Undecodable(e)) => {
+                    unreachable = 0;
+                    log::warn!("{} cover {key} not decoded: {e}", kind.title());
+                    None
+                }
+                Ok(Fetched::Empty) => {
                     unreachable = 0;
                     None
                 }
