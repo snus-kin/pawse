@@ -756,7 +756,7 @@ impl MainView {
             _window_blur_opacity_slider_observe: window_blur_opacity_slider_observe,
             _window_blur_opacity_slider_subscription: window_blur_opacity_slider_subscription,
             settings_screen: cx.new(|cx| {
-                crate::settings_view::SettingsScreen::new(settings_pages, tools_view, cx)
+                crate::settings_view::SettingsScreen::new(settings_pages, tools_view, window, cx)
             }),
             _screens_observe: cx.observe_self(|this, cx| {
                 if this.show_settings {
@@ -922,6 +922,9 @@ impl MainView {
     ) {
         self.show_settings = true;
         window.focus(&self.focus_handle, cx);
+        self.settings_screen.update(cx, |screen, cx| {
+            screen.clear_search(window, cx);
+        });
         self.settings_screen
             .update(cx, |screen, cx| screen.show(tab, anchor, cx));
         self.library_sources
@@ -934,6 +937,18 @@ impl MainView {
         // A field inside the modal may have held the focus.
         window.focus(&self.focus_handle, cx);
         cx.notify();
+    }
+
+    /// Escape empties a search first, then closes the modal.
+    fn escape_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cleared = self
+            .settings_screen
+            .update(cx, |screen, cx| screen.clear_search(window, cx));
+        if cleared {
+            window.focus(&self.focus_handle, cx);
+        } else {
+            self.close_settings(window, cx);
+        }
     }
 
     fn on_open_preferences(
@@ -963,6 +978,12 @@ impl MainView {
             .bg(gpui::black().opacity(0.5))
             .key_context(crate::keyboard_shortcuts::CONTEXT)
             .occlude()
+            .capture_action(
+                cx.listener(|this, _: &gpui_component::input::Escape, window, cx| {
+                    cx.stop_propagation();
+                    this.escape_settings(window, cx);
+                }),
+            )
             .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
             .child(
                 div()
@@ -1099,8 +1120,13 @@ impl MainView {
     }
 
     fn on_focus_search(&mut self, _: &FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
-        // The search field is only in the header of the library.
-        if self.cover_mode || self.show_settings {
+        if self.show_settings {
+            self.settings_screen
+                .update(cx, |screen, cx| screen.focus_search(window, cx));
+            return;
+        }
+        // The other search field is only in the header of the library.
+        if self.cover_mode {
             cx.propagate();
             return;
         }
@@ -1121,7 +1147,7 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         if self.show_settings {
-            self.close_settings(window, cx);
+            self.escape_settings(window, cx);
         } else if self.cover_mode {
             self.set_cover_mode(false, cx);
         } else {
