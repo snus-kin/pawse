@@ -83,6 +83,20 @@ pub fn play_all(tracks: Vec<Rc<Track>>, window: &mut Window, cx: &mut App) {
     replace_or_add(tracks, first, QueueSource::Unknown, add, window, cx);
 }
 
+/// Plays an album from `from` on, as for resuming it: what is before stays in the queue.
+pub fn play_all_from(tracks: Vec<Rc<Track>>, from: usize, window: &mut Window, cx: &mut App) {
+    let Some(start) = tracks
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find_map(|(ix, track)| track.available.then_some(ix))
+    else {
+        return play_all(tracks, window, cx);
+    };
+    let add = tracks[start..].to_vec();
+    replace_or_add(tracks, start, QueueSource::Unknown, add, window, cx);
+}
+
 fn replace_or_add(
     tracks: Vec<Rc<Track>>,
     index: usize,

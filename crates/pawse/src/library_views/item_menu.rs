@@ -17,11 +17,13 @@ use crate::now_playing::NavigateToArtistRequested;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
 use crate::theme_colors::Colors;
-use crate::track_list::{append_tracks_to_queue, play_all, play_tracks_next};
+use crate::track_list::{append_tracks_to_queue, play_all, play_all_from, play_tracks_next};
 
 #[derive(Clone, Copy)]
 pub enum MenuTarget {
     Album(i64),
+    /// An album whose Play picks up at the track last played, for "continue listening".
+    ResumeAlbum(i64),
     Artist(i64),
 }
 
@@ -30,7 +32,7 @@ impl MenuTarget {
     fn tracks(self, cx: &App) -> Vec<Rc<Track>> {
         let library = &cx.global::<Services>().library;
         let tracks = match self {
-            MenuTarget::Album(id) => library.tracks_for_album(id),
+            MenuTarget::Album(id) | MenuTarget::ResumeAlbum(id) => library.tracks_for_album(id),
             MenuTarget::Artist(id) => {
                 library.tracks_by_artist(id, cx.global::<SettingsStore>().artists_grouping())
             }
@@ -39,10 +41,24 @@ impl MenuTarget {
     }
 }
 
+/// Where in the album `tracks` the latest play was, or the start when nothing was played.
+fn resume_index(tracks: &[Rc<Track>], album_id: i64, cx: &App) -> usize {
+    let repo = cx.global::<Services>().library.repo();
+    let played = repo.track_activity().unwrap_or_default();
+    let latest = played
+        .iter()
+        .filter(|a| a.album_id == Some(album_id) && a.last_played > 0)
+        .max_by_key(|a| a.last_played);
+    latest
+        .and_then(|a| tracks.iter().position(|t| t.id == a.track_id))
+        .unwrap_or(0)
+}
+
 impl MenuTarget {
     fn key(self) -> (&'static str, u64) {
         match self {
             MenuTarget::Album(id) => ("album", id as u64),
+            MenuTarget::ResumeAlbum(id) => ("resume", id as u64),
             MenuTarget::Artist(id) => ("artist", id as u64),
         }
     }
@@ -121,8 +137,16 @@ pub fn item_actions(target: MenuTarget, cx: &App) -> impl IntoElement {
 pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
     let menu = menu
         .item(
-            PopupMenuItem::new(tr().play.clone())
-                .on_click(move |_, window, cx| play_all(target.tracks(cx), window, cx)),
+            PopupMenuItem::new(tr().play.clone()).on_click(move |_, window, cx| {
+                let tracks = target.tracks(cx);
+                match target {
+                    MenuTarget::ResumeAlbum(id) => {
+                        let from = resume_index(&tracks, id, cx);
+                        play_all_from(tracks, from, window, cx)
+                    }
+                    _ => play_all(tracks, window, cx),
+                }
+            }),
         )
         .item(
             PopupMenuItem::new(tr().play_next.clone())
@@ -133,7 +157,9 @@ pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
                 .on_click(move |_, _, cx| append_tracks_to_queue(target.tracks(cx), cx)),
         );
     match target {
-        MenuTarget::Album(id) => cover_items(menu.separator(), CoverSource::Album(id), true),
+        MenuTarget::Album(id) | MenuTarget::ResumeAlbum(id) => {
+            cover_items(menu.separator(), CoverSource::Album(id), true)
+        }
         MenuTarget::Artist(_) => menu,
     }
 }

@@ -279,7 +279,11 @@ impl HomeView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let album = &self.albums[ix];
-        let target = MenuTarget::Album(album.id);
+        let target = if section == HomeSection::ContinueListening {
+            MenuTarget::ResumeAlbum(album.id)
+        } else {
+            MenuTarget::Album(album.id)
+        };
         let picked = album.clone();
         self.tile(
             ElementId::NamedInteger(title(section).into(), album.id as u64),
