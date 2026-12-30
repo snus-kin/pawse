@@ -69,9 +69,14 @@ enum Step {
     Bio(String, ArtistInfoRow),
 }
 
+/// Consecutive 503s after which a pass stops instead of hammering the service.
+const BUSY_LIMIT: u32 = 3;
+
 enum Indexed {
     Saved(String),
     Skipped,
+    /// The lookup service kept answering 503.
+    Busy,
     Offline,
     Scanning,
 }
@@ -322,6 +327,7 @@ impl ArtistCards {
             if !steps.is_empty() {
                 log::info!("artist info: {} steps to index", steps.len());
             }
+            let mut busy = 0;
             for step in steps {
                 if !this.read_with(cx, |this, _| this.online).unwrap_or(false) {
                     break;
@@ -332,7 +338,15 @@ impl ArtistCards {
                 let indexed =
                     net_runtime::unblock(move || run_step(&lookup, &sources, &library, step)).await;
                 match indexed {
+                    Indexed::Busy => {
+                        busy += 1;
+                        if busy >= BUSY_LIMIT {
+                            log::warn!("artist info: service busy, giving up until the next pass");
+                            break;
+                        }
+                    }
                     Indexed::Saved(name) => {
+                        busy = 0;
                         if this.update(cx, |this, cx| this.refresh(name, cx)).is_err() {
                             return;
                         }
@@ -512,6 +526,7 @@ fn index_one(
             log::warn!("artist info: offline, stopping at {name}: {e}");
             return Indexed::Offline;
         }
+        Err(Error::Status(503)) => return Indexed::Busy,
         Err(e) => {
             log::warn!("artist info: lookup failed for {name}: {e}");
             return Indexed::Skipped;
