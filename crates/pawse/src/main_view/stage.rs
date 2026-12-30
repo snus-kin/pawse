@@ -3,8 +3,8 @@ use gpui::{App, Div, Entity, Hsla, ParentElement, Pixels, Styled, Window, div, p
 use crate::cover_backdrop::{self, Veil};
 use crate::cover_mode_view::CoverModeView;
 use crate::lyrics_view::LyricsPresentation;
+use crate::meters_view::MetersView;
 use crate::snow::SnowView;
-use crate::spectrum_view::SpectrumView;
 
 pub(super) struct Stage {
     pub bare_lyrics: bool,
@@ -18,7 +18,7 @@ pub(super) struct Stage {
 }
 
 pub(super) struct Strip {
-    spectrum: Entity<SpectrumView>,
+    meters: Entity<MetersView>,
     height: Pixels,
     pub under_lyrics: bool,
 }
@@ -51,7 +51,7 @@ impl Stage {
             .then(|| cover.strip_height(window, cx))
             .flatten()
             .map(|height| Strip {
-                spectrum: cover.spectrum().clone(),
+                meters: cover.meters().clone(),
                 height: px(height),
                 under_lyrics: full_screen,
             });
@@ -97,6 +97,6 @@ impl Strip {
             .right_0()
             .bottom_0()
             .h(self.height)
-            .child(self.spectrum)
+            .child(self.meters)
     }
 }

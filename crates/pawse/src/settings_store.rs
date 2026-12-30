@@ -255,14 +255,32 @@ pub enum AlbumsArtistDisplay {
     Hidden,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum SpectrumStyle {
-    Cover,
-    #[default]
-    Silhouette,
-    Zones,
-    Analyzer,
+pub enum MeterModule {
+    Waveform,
+    Spectrogram,
+    Spectrum,
+    Stereometer,
+    Loudness,
+    Vu,
+    Oscilloscope,
+}
+
+impl MeterModule {
+    pub const ALL: [MeterModule; 7] = [
+        MeterModule::Waveform,
+        MeterModule::Spectrogram,
+        MeterModule::Spectrum,
+        MeterModule::Stereometer,
+        MeterModule::Loudness,
+        MeterModule::Vu,
+        MeterModule::Oscilloscope,
+    ];
+}
+
+fn default_meter_modules() -> Vec<MeterModule> {
+    MeterModule::ALL[..5].to_vec()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -304,14 +322,10 @@ pub enum SpectrumSmoothing {
 }
 
 impl SpectrumSmoothing {
-    pub fn octaves(self, style: SpectrumStyle) -> f32 {
+    pub fn octaves(self) -> f32 {
         match self {
-            SpectrumSmoothing::Auto => match style {
-                SpectrumStyle::Cover | SpectrumStyle::Silhouette => 1.0 / 3.0,
-                SpectrumStyle::Zones | SpectrumStyle::Analyzer => 1.0 / 6.0,
-            },
             SpectrumSmoothing::Third => 1.0 / 3.0,
-            SpectrumSmoothing::Sixth => 1.0 / 6.0,
+            SpectrumSmoothing::Auto | SpectrumSmoothing::Sixth => 1.0 / 6.0,
             SpectrumSmoothing::Twelfth => 1.0 / 12.0,
         }
     }
@@ -627,8 +641,8 @@ pub struct UserSettings {
     pub full_screen_mode: FullScreenMode,
     #[serde(default)]
     pub spectrum_visible: bool,
-    #[serde(default)]
-    pub spectrum_style: SpectrumStyle,
+    #[serde(default = "default_meter_modules")]
+    pub meter_modules: Vec<MeterModule>,
     #[serde(default)]
     pub spectrum_tilt: SpectrumTilt,
     #[serde(default)]
@@ -795,7 +809,7 @@ impl Default for UserSettings {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::default(),
             spectrum_visible: false,
-            spectrum_style: SpectrumStyle::default(),
+            meter_modules: default_meter_modules(),
             spectrum_tilt: SpectrumTilt::default(),
             spectrum_smoothing: SpectrumSmoothing::default(),
             spectrum_frame_rate: SpectrumFrameRate::default(),
@@ -1844,12 +1858,36 @@ impl SettingsStore {
         self.save()
     }
 
-    pub fn spectrum_style(&self) -> SpectrumStyle {
-        self.settings.spectrum_style
+    pub fn meter_modules(&self) -> &[MeterModule] {
+        &self.settings.meter_modules
     }
 
-    pub fn set_spectrum_style(&mut self, style: SpectrumStyle) -> anyhow::Result<()> {
-        self.settings.spectrum_style = style;
+    /// Shows or hides one module. One that is switched on joins the end of the bar.
+    pub fn toggle_meter_module(&mut self, module: MeterModule) -> anyhow::Result<()> {
+        let shown = &mut self.settings.meter_modules;
+        match shown.iter().position(|&m| m == module) {
+            Some(at) => {
+                shown.remove(at);
+            }
+            None => shown.push(module),
+        }
+        self.save()
+    }
+
+    /// Swaps a shown module with its neighbour to the left or the right.
+    pub fn move_meter_module(&mut self, module: MeterModule, left: bool) -> anyhow::Result<()> {
+        let shown = &mut self.settings.meter_modules;
+        let Some(at) = shown.iter().position(|&m| m == module) else {
+            return Ok(());
+        };
+        let other = if left {
+            at.checked_sub(1)
+        } else {
+            Some(at + 1).filter(|&i| i < shown.len())
+        };
+        if let Some(other) = other {
+            shown.swap(at, other);
+        }
         self.save()
     }
 
@@ -2475,7 +2513,7 @@ mod tests {
             &path,
             r#"{
                 "music_folders": ["/music"],
-                "spectrum_style": "no_such_style",
+                "meter_modules": ["no_such_module"],
                 "volume": "loud",
                 "lyrics_italic": true,
                 "a_key_from_the_future": 1
@@ -2486,7 +2524,7 @@ mod tests {
         let store = SettingsStore::load_from(path.clone());
         assert_eq!(store.music_folders(), &[PathBuf::from("/music")]);
         assert!(store.lyrics_italic());
-        assert_eq!(store.spectrum_style(), SpectrumStyle::default());
+        assert_eq!(store.meter_modules(), default_meter_modules());
         assert_eq!(store.settings.volume, UserSettings::default().volume);
 
         cleanup(&path);
@@ -2509,6 +2547,26 @@ mod tests {
             .unwrap();
         assert!(!store.window_blur());
         assert_eq!(store.blur_background(), BlurBackground::CoverView);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn meter_modules_keep_the_chosen_order_and_can_all_be_off() {
+        use MeterModule::{Loudness, Vu, Waveform};
+        let path = tmp_settings_path();
+        let mut store = SettingsStore::load_from(path.clone());
+        for module in default_meter_modules() {
+            store.toggle_meter_module(module).unwrap();
+        }
+        assert!(store.meter_modules().is_empty());
+        for module in [Waveform, Loudness, Vu] {
+            store.toggle_meter_module(module).unwrap();
+        }
+        store.move_meter_module(Vu, true).unwrap();
+        store.move_meter_module(Waveform, true).unwrap();
+        assert_eq!(store.meter_modules(), [Waveform, Vu, Loudness]);
+        let loaded = SettingsStore::load_from(path.clone());
+        assert_eq!(loaded.meter_modules(), [Waveform, Vu, Loudness]);
         cleanup(&path);
     }
 
@@ -2702,7 +2760,7 @@ mod tests {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::System,
             spectrum_visible: true,
-            spectrum_style: SpectrumStyle::Analyzer,
+            meter_modules: vec![MeterModule::Vu, MeterModule::Oscilloscope],
             spectrum_tilt: SpectrumTilt::Gentle,
             spectrum_smoothing: SpectrumSmoothing::Twelfth,
             spectrum_frame_rate: SpectrumFrameRate::Efficient,

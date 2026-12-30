@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+loudness = { path = "../loudness" }
 realfft = "3.5"
 
 [dev-dependencies]

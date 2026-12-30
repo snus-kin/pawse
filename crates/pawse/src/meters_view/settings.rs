@@ -1,23 +1,19 @@
-use gpui::{App, ParentElement, SharedString, Styled};
+use gpui::{App, Div, ParentElement, SharedString, Styled, div};
 use gpui_component::{
-    Selectable, Sizable,
-    button::{Button, ButtonGroup},
+    Disableable, Selectable, Sizable,
+    button::{Button, ButtonGroup, ButtonVariants},
     h_flex,
+    switch::Switch,
+    v_flex,
 };
 use ui_components::settings::{SettingField, SettingGroup, SettingItem};
 use ui_resources::i18n::spectrum_strings;
 
 use crate::settings_store::{
-    SettingsStore, SpectrumFrameRate, SpectrumSmoothing, SpectrumStyle, SpectrumTilt,
+    MeterModule, SettingsStore, SpectrumFrameRate, SpectrumSmoothing, SpectrumTilt,
     notify_save_error,
 };
 
-const STYLES: [SpectrumStyle; 4] = [
-    SpectrumStyle::Cover,
-    SpectrumStyle::Silhouette,
-    SpectrumStyle::Zones,
-    SpectrumStyle::Analyzer,
-];
 const TILTS: [SpectrumTilt; 3] = [
     SpectrumTilt::Off,
     SpectrumTilt::Gentle,
@@ -35,14 +31,65 @@ const SMOOTHINGS: [SpectrumSmoothing; 4] = [
     SpectrumSmoothing::Twelfth,
 ];
 
-fn style_label(style: SpectrumStyle) -> SharedString {
-    let s = spectrum_strings();
-    match style {
-        SpectrumStyle::Cover => s.style_cover.clone(),
-        SpectrumStyle::Silhouette => s.style_silhouette.clone(),
-        SpectrumStyle::Zones => s.style_zones.clone(),
-        SpectrumStyle::Analyzer => s.style_analyzer.clone(),
+fn module_label(module: MeterModule) -> &'static str {
+    match module {
+        MeterModule::Waveform => "Waveform",
+        MeterModule::Spectrogram => "Spectrogram",
+        MeterModule::Spectrum => "Spectrum",
+        MeterModule::Stereometer => "Stereo",
+        MeterModule::Loudness => "Loudness",
+        MeterModule::Vu => "VU",
+        MeterModule::Oscilloscope => "Scope",
     }
+}
+
+/// A row for each module: the shown ones in bar order, then the rest.
+fn module_list(cx: &App) -> Div {
+    let shown = cx.global::<SettingsStore>().meter_modules();
+    let hidden = MeterModule::ALL.into_iter().filter(|m| !shown.contains(m));
+    let mut list = v_flex().gap_1();
+    for (at, module) in shown.iter().copied().chain(hidden).enumerate() {
+        let on = at < shown.len();
+        let ix = module as usize;
+        let arrow = |id: &'static str, label: &'static str, left: bool, enabled: bool| {
+            Button::new((id, ix))
+                .xsmall()
+                .ghost()
+                .label(label)
+                .disabled(!enabled)
+                .on_click(move |_, _, cx| {
+                    let store = cx.global_mut::<SettingsStore>();
+                    if let Err(e) = store.move_meter_module(module, left) {
+                        notify_save_error(cx, e);
+                    }
+                })
+        };
+        list = list.child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .justify_end()
+                .child(div().text_sm().child(module_label(module)))
+                .child(arrow("meter-left", "\u{2191}", true, on && at > 0))
+                .child(arrow(
+                    "meter-right",
+                    "\u{2193}",
+                    false,
+                    on && at + 1 < shown.len(),
+                ))
+                .child(
+                    Switch::new(("meter-on", ix))
+                        .checked(on)
+                        .on_click(move |_, _, cx| {
+                            let store = cx.global_mut::<SettingsStore>();
+                            if let Err(e) = store.toggle_meter_module(module) {
+                                notify_save_error(cx, e);
+                            }
+                        }),
+                ),
+        );
+    }
+    list
 }
 
 fn tilt_label(tilt: SpectrumTilt) -> SharedString {
@@ -100,22 +147,10 @@ pub fn settings_group() -> SettingGroup {
     SettingGroup::new()
         .title(s.title.clone())
         .description(s.about.clone())
-        .item(
-            SettingItem::new(
-                s.style.clone(),
-                SettingField::render(|_window, cx: &mut App| {
-                    let current = cx.global::<SettingsStore>().spectrum_style();
-                    h_flex().items_center().justify_end().child(choice(
-                        "spectrum-style",
-                        &STYLES,
-                        current,
-                        style_label,
-                        SettingsStore::set_spectrum_style,
-                    ))
-                }),
-            )
-            .description(s.style_desc.clone()),
-        )
+        .item(SettingItem::new(
+            s.modules.clone(),
+            SettingField::render(|_window, cx: &mut App| module_list(cx)),
+        ))
         .item(
             SettingItem::new(
                 s.tilt.clone(),

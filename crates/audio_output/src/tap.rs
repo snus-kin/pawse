@@ -6,7 +6,8 @@ const MASK: u64 = CAPACITY as u64 - 1;
 const STALE_AFTER: Duration = Duration::from_millis(60);
 
 pub struct SignalTap {
-    ring: Box<[AtomicU32]>,
+    left: Box<[AtomicU32]>,
+    right: Box<[AtomicU32]>,
     written: AtomicU64,
     flushed: AtomicU64,
     block_start: AtomicU64,
@@ -27,7 +28,8 @@ impl Default for SignalTap {
 impl SignalTap {
     pub fn new() -> Self {
         Self {
-            ring: (0..CAPACITY).map(|_| AtomicU32::new(0)).collect(),
+            left: (0..CAPACITY).map(|_| AtomicU32::new(0)).collect(),
+            right: (0..CAPACITY).map(|_| AtomicU32::new(0)).collect(),
             written: AtomicU64::new(0),
             flushed: AtomicU64::new(0),
             block_start: AtomicU64::new(0),
@@ -95,18 +97,23 @@ impl SignalTap {
             .now_ns()
             .saturating_add(self.latency_ns.load(Ordering::Relaxed));
         let start = self.written.load(Ordering::Relaxed);
-        let scale = 1.0 / channels as f32;
+        // Meters are stereo: keep the front pair, and copy mono into both sides.
+        let right = usize::from(channels > 1);
         for (i, frame) in interleaved.chunks_exact(channels).enumerate() {
-            let mono = frame.iter().sum::<f32>() * scale;
-            self.ring[((start + i as u64) & MASK) as usize]
-                .store(mono.to_bits(), Ordering::Relaxed);
+            let at = ((start + i as u64) & MASK) as usize;
+            self.left[at].store(frame[0].to_bits(), Ordering::Relaxed);
+            self.right[at].store(frame[right].to_bits(), Ordering::Relaxed);
         }
         self.block_start.store(start, Ordering::Relaxed);
         self.block_heard_ns.store(heard, Ordering::Relaxed);
         self.written.store(start + frames as u64, Ordering::Release);
     }
 
-    pub fn read(&self, out: &mut [f32]) -> Option<u32> {
+    /// Fills both slices with the frames ending at what is heard now, and returns
+    /// the sample rate with the position of that end, so that a caller can tell
+    /// how many of the frames are new since its last read.
+    pub fn read(&self, left: &mut [f32], right: &mut [f32]) -> Option<(u32, u64)> {
+        let len = left.len().min(right.len());
         let written = self.written.load(Ordering::Acquire);
         let start = self.block_start.load(Ordering::Relaxed);
         let heard_ns = self.block_heard_ns.load(Ordering::Relaxed);
@@ -125,23 +132,36 @@ impl SignalTap {
         if end <= i128::from(self.flushed.load(Ordering::Acquire)) {
             return None;
         }
-        let oldest = i128::from(written) - (CAPACITY as i128 - out.len() as i128).max(0);
-        let first = end - out.len() as i128;
-        for (i, slot) in out.iter_mut().enumerate() {
+        let oldest = i128::from(written) - (CAPACITY as i128 - len as i128).max(0);
+        let first = end - len as i128;
+        for (i, (l, r)) in left.iter_mut().zip(right).enumerate() {
             let ix = first + i as i128;
-            *slot = if ix < 0 || ix < oldest {
-                0.0
+            (*l, *r) = if ix < 0 || ix < oldest {
+                (0.0, 0.0)
             } else {
-                f32::from_bits(self.ring[(ix as u64 & MASK) as usize].load(Ordering::Relaxed))
+                let at = (ix as u64 & MASK) as usize;
+                (
+                    f32::from_bits(self.left[at].load(Ordering::Relaxed)),
+                    f32::from_bits(self.right[at].load(Ordering::Relaxed)),
+                )
             };
         }
-        Some(rate)
+        Some((rate, end as u64))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mono(tap: &SignalTap, out: &mut [f32]) -> Option<u32> {
+        let mut right = vec![0.0; out.len()];
+        let (rate, _) = tap.read(out, &mut right)?;
+        for (l, r) in out.iter_mut().zip(right) {
+            *l = (*l + r) / 2.0;
+        }
+        Some(rate)
+    }
 
     fn active_tap(rate: u32, channels: u16) -> SignalTap {
         let tap = SignalTap::new();
@@ -156,17 +176,17 @@ mod tests {
         tap.set_format(48_000, 2);
         tap.push(&[0.5; 64]);
         let mut out = [1.0f32; 8];
-        assert_eq!(tap.read(&mut out), None);
+        assert_eq!(mono(&tap, &mut out), None);
     }
 
     #[test]
-    fn mixes_channels_to_mono_and_ends_where_the_newest_block_starts() {
+    fn keeps_the_channels_and_ends_where_the_newest_block_starts() {
         let tap = active_tap(48_000, 2);
         let samples: Vec<f32> = (0..16).map(|i| i as f32).collect();
         tap.push(&samples);
         tap.push(&[0.0; 2]);
         let mut out = [0.0f32; 4];
-        assert_eq!(tap.read(&mut out), Some(48_000));
+        assert_eq!(mono(&tap, &mut out), Some(48_000));
         assert_eq!(out, [8.5, 10.5, 12.5, 14.5]);
     }
 
@@ -176,7 +196,7 @@ mod tests {
         tap.push(&[1.0, 2.0]);
         tap.push(&[3.0]);
         let mut out = [9.0f32; 4];
-        tap.read(&mut out);
+        mono(&tap, &mut out);
         assert_eq!(out, [0.0, 0.0, 1.0, 2.0]);
     }
 
@@ -188,7 +208,7 @@ mod tests {
         tap.set_latency(Duration::from_millis(200));
         tap.push(&[2.0; 100]);
         let mut out = [0.0f32; 10];
-        tap.read(&mut out);
+        mono(&tap, &mut out);
         assert!(out.iter().all(|&s| s == 1.0), "{out:?}");
     }
 
@@ -198,7 +218,7 @@ mod tests {
         tap.push(&[1.0; 10]);
         std::thread::sleep(STALE_AFTER + Duration::from_millis(40));
         let mut out = [0.0f32; 4];
-        assert_eq!(tap.read(&mut out), None);
+        assert_eq!(mono(&tap, &mut out), None);
     }
 
     #[test]
@@ -208,11 +228,11 @@ mod tests {
         tap.push(&[1.0; 100]);
         tap.flush();
         let mut out = [0.0f32; 4];
-        assert_eq!(tap.read(&mut out), None);
+        assert_eq!(mono(&tap, &mut out), None);
         tap.set_latency(Duration::ZERO);
         tap.push(&[2.0; 10]);
         tap.push(&[3.0; 1]);
-        assert_eq!(tap.read(&mut out), Some(1_000));
+        assert_eq!(mono(&tap, &mut out), Some(1_000));
         assert_eq!(out, [2.0; 4]);
     }
 
@@ -226,7 +246,17 @@ mod tests {
         tap.push(&[0.75; 4]);
         tap.push(&[0.0]);
         let mut out = [0.0f32; 6];
-        tap.read(&mut out);
+        mono(&tap, &mut out);
         assert_eq!(out, [0.25, 0.25, 0.75, 0.75, 0.75, 0.75]);
+    }
+
+    #[test]
+    fn keeps_left_and_right_apart_and_counts_frames() {
+        let tap = active_tap(48_000, 2);
+        tap.push(&[1.0, -1.0, 0.5, -0.5]);
+        tap.push(&[0.0; 2]);
+        let (mut left, mut right) = ([0.0f32; 2], [0.0f32; 2]);
+        assert_eq!(tap.read(&mut left, &mut right), Some((48_000, 2)));
+        assert_eq!((left, right), ([1.0, 0.5], [-1.0, -0.5]));
     }
 }

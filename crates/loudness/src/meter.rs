@@ -35,13 +35,13 @@ impl Biquad {
 }
 
 #[derive(Clone, Copy)]
-struct KWeighting {
+pub struct KWeighting {
     shelf: Biquad,
     high_pass: Biquad,
 }
 
 impl KWeighting {
-    fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32) -> Self {
         let rate = f64::from(sample_rate);
 
         let f0 = 1681.974450955533;
@@ -76,7 +76,7 @@ impl KWeighting {
         Self { shelf, high_pass }
     }
 
-    fn run(&mut self, x: f64) -> f64 {
+    pub fn run(&mut self, x: f64) -> f64 {
         self.high_pass.run(self.shelf.run(x))
     }
 

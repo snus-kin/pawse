@@ -8333,6 +8333,7 @@ dependencies = [
 name = "spectrum"
 version = "1.0.0"
 dependencies = [
+ "loudness",
  "realfft",
  "rstest",
 ]

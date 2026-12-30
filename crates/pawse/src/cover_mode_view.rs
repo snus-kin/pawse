@@ -19,12 +19,12 @@ use crate::cover_volume::CoverVolume;
 use crate::footer::{ToggleLyricsEvent, ToggleQueueEvent};
 use crate::library_service::LibraryEvent;
 use crate::localization::tr;
+use crate::meters_view::{self, MetersView};
 use crate::now_playing::{NavigateToAlbumRequested, NavigateToArtistRequested};
 use crate::playback_status::StatusChanged;
 use crate::services::Services;
-use crate::settings_store::{SettingsStore, SpectrumStyle};
+use crate::settings_store::SettingsStore;
 use crate::snow::{Cap, SnowView};
-use crate::spectrum_view::{self, Placement, SpectrumView};
 use crate::theme_colors::Colors;
 use crate::track_progress_slider::TrackProgressSlider;
 
@@ -53,7 +53,6 @@ const COVER_SLIDE_GAP: f32 = 40.;
 const COVER_SHADOW_BLUR: f32 = 28.;
 const FULL_SCREEN_SHADOW_BLUR: f32 = 16.;
 const REMOTE_COVER_MAX: u32 = 2048;
-const SPECTRUM_MARGIN_V: f32 = 20.;
 
 pub struct CoverModeView {
     track_title: SharedString,
@@ -83,15 +82,13 @@ pub struct CoverModeView {
     show_artist: bool,
     show_progress: bool,
     show_controls: bool,
-    show_spectrum: bool,
-    spectrum_style: SpectrumStyle,
+    show_meters: bool,
     show_lyrics: bool,
     show_queue: bool,
     controls_held: bool,
-    spectrum: Entity<SpectrumView>,
+    meters: Entity<MetersView>,
     show_snow: bool,
     snow: Entity<SnowView>,
-    ink_thumb: Option<usize>,
     cover_volume: Entity<CoverVolume>,
     progress: Entity<TrackProgressSlider>,
     _full_cover_task: Option<Task<()>>,
@@ -258,51 +255,15 @@ pub(crate) fn cover_layer(
         })
 }
 
-fn bottom_edge_luma(image: &RenderImage) -> f32 {
-    let Some(bytes) = image.as_bytes(0) else {
-        return 1.;
-    };
-    let size = image.size(0);
-    let (w, h) = (size.width.0.max(0) as usize, size.height.0.max(0) as usize);
-    if w == 0 || h == 0 || bytes.len() < w * h * 4 {
-        return 1.;
-    }
-    let edge_rows = ((h as f32 * spectrum_view::COVER_FRACTION) as usize).clamp(1, h);
-    let first_row = h - edge_rows;
-    let (pixels, _) = bytes[first_row * w * 4..h * w * 4].as_chunks::<4>();
-    let sum: f64 = pixels
-        .iter()
-        .map(|p| 0.0722 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.2126 * f64::from(p[2]))
-        .sum();
-    (sum / pixels.len() as f64 / 255.) as f32
-}
-
 fn placeholder_icon_size(w: f32, h: f32) -> f32 {
     const STEP: f32 = 24.;
     ((w.min(h) * 0.5 / STEP).round() * STEP).max(STEP)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum SpectrumSlot {
-    Off,
-    Overlay,
-    Below { gap: f32, height: f32 },
-    Strip { height: f32 },
-}
-
-impl SpectrumSlot {
-    fn strip_height(self) -> Option<f32> {
-        match self {
-            SpectrumSlot::Strip { height } => Some(height),
-            _ => None,
-        }
-    }
-}
-
 struct StackInputs {
     avail_w: f32,
     avail_h: f32,
-    spectrum_style: Option<SpectrumStyle>,
+    meters: bool,
     show_text: bool,
     show_progress_bar: bool,
     bar_max: f32,
@@ -311,56 +272,39 @@ struct StackInputs {
 
 #[derive(Debug, PartialEq)]
 struct StackLayout {
-    spectrum: SpectrumSlot,
+    strip_h: Option<f32>,
     drop: f32,
     max_w: f32,
     cover_w: f32,
     cover_h: f32,
-    column_w: f32,
 }
 
 fn stack_layout(
     avail_w: f32,
     avail_h: f32,
     aspect: Option<f32>,
-    spectrum: Option<SpectrumStyle>,
+    meters: bool,
     under: f32,
     under_max: f32,
     show_text: bool,
 ) -> StackLayout {
-    let spectrum = match spectrum.map(spectrum_view::placement) {
-        None => SpectrumSlot::Off,
-        Some(Placement::Overlay) => SpectrumSlot::Overlay,
-        Some(Placement::Below(block)) => block
-            .fit(avail_h - SPECTRUM_MARGIN_V * 2. - under, COVER_MIN_SIDE)
-            .map_or(SpectrumSlot::Off, |height| SpectrumSlot::Below {
-                gap: block.gap,
-                height,
-            }),
-        Some(Placement::Strip(block)) => block
-            .fit(avail_h, COVER_MARGIN * 2. + under_max + COVER_MIN_SIDE)
-            .map_or(SpectrumSlot::Off, |height| SpectrumSlot::Strip { height }),
-    };
-    let strip_h = spectrum.strip_height().unwrap_or(0.);
-    let (margin_v, drop, block_h) = match spectrum {
-        SpectrumSlot::Below { gap, height } => (SPECTRUM_MARGIN_V, 0., gap + height),
-        _ if show_text => (COVER_MARGIN, COVER_GROUP_DROP, 0.),
-        _ => (COVER_MARGIN, 0., 0.),
+    let strip = meters
+        .then(|| meters_view::BAR.fit(avail_h, COVER_MARGIN * 2. + under_max + COVER_MIN_SIDE))
+        .flatten();
+    let (margin_v, drop) = if show_text {
+        (COVER_MARGIN, COVER_GROUP_DROP)
+    } else {
+        (COVER_MARGIN, 0.)
     };
     let max_w = (avail_w - COVER_MARGIN * 2.).max(COVER_MIN_SIDE);
-    let max_h = (avail_h - strip_h - margin_v * 2. - under - block_h).max(COVER_MIN_SIDE);
+    let max_h = (avail_h - strip.unwrap_or(0.) - margin_v * 2. - under).max(COVER_MIN_SIDE);
     let (cover_w, cover_h) = fit_cover_box(aspect, max_w, max_h);
-    let column_w = match spectrum {
-        SpectrumSlot::Below { .. } => max_w.min(spectrum_view::WIDE_MAX_WIDTH).max(cover_w),
-        _ => cover_w,
-    };
     StackLayout {
-        spectrum,
+        strip_h: strip,
         drop,
         max_w,
         cover_w,
         cover_h,
-        column_w,
     }
 }
 
@@ -435,8 +379,7 @@ impl CoverModeView {
         let show_artist = settings.cover_show_artist();
         let show_progress = settings.cover_show_progress();
         let show_controls = settings.cover_show_controls();
-        let show_spectrum = settings.spectrum_visible();
-        let spectrum_style = settings.spectrum_style();
+        let show_meters = settings.spectrum_visible() && !settings.meter_modules().is_empty();
         let show_snow = settings.cover_snow();
         let settings_subscription = cx.observe_global::<SettingsStore>(|this: &mut Self, cx| {
             let settings = cx.global::<SettingsStore>();
@@ -444,16 +387,14 @@ impl CoverModeView {
                 settings.cover_show_artist(),
                 settings.cover_show_progress(),
                 settings.cover_show_controls(),
-                settings.spectrum_visible(),
-                settings.spectrum_style(),
+                settings.spectrum_visible() && !settings.meter_modules().is_empty(),
                 settings.cover_snow(),
             );
             let current = (
                 this.show_artist,
                 this.show_progress,
                 this.show_controls,
-                this.show_spectrum,
-                this.spectrum_style,
+                this.show_meters,
                 this.show_snow,
             );
             if vals != current {
@@ -461,14 +402,13 @@ impl CoverModeView {
                     this.show_artist,
                     this.show_progress,
                     this.show_controls,
-                    this.show_spectrum,
-                    this.spectrum_style,
+                    this.show_meters,
                     this.show_snow,
                 ) = vals;
                 cx.notify();
             }
         });
-        let spectrum = cx.new(SpectrumView::new);
+        let meters = cx.new(MetersView::new);
         let snow = cx.new(SnowView::new);
 
         let is_playing = cx
@@ -504,15 +444,13 @@ impl CoverModeView {
             show_artist,
             show_progress,
             show_controls,
-            show_spectrum,
-            spectrum_style,
+            show_meters,
             show_lyrics: false,
             show_queue: false,
             controls_held: false,
-            spectrum,
+            meters,
             show_snow,
             snow,
-            ink_thumb: None,
             cover_volume,
             progress,
             _full_cover_task: None,
@@ -567,8 +505,8 @@ impl CoverModeView {
         self.show_queue = queue;
     }
 
-    pub fn spectrum(&self) -> &Entity<SpectrumView> {
-        &self.spectrum
+    pub fn meters(&self) -> &Entity<MetersView> {
+        &self.meters
     }
 
     pub fn snow(&self) -> &Entity<SnowView> {
@@ -582,13 +520,12 @@ impl CoverModeView {
             inputs.avail_w,
             inputs.avail_h,
             self.cover_aspect,
-            inputs.spectrum_style,
+            inputs.meters,
             under_max,
             under_max,
             inputs.show_text,
         )
-        .spectrum
-        .strip_height()
+        .strip_h
     }
 
     fn avail(&self, window: &Window) -> Size<Pixels> {
@@ -603,9 +540,8 @@ impl CoverModeView {
         let has_track = !self.track_title.is_empty();
         let show_text = has_track && !self.chrome_visible;
         let show_progress_bar = show_text && self.show_progress;
-        let spectrum_style =
-            (self.show_spectrum && has_track && cx.global::<Services>().player.has_signal_tap())
-                .then_some(self.spectrum_style);
+        let meters =
+            self.show_meters && has_track && cx.global::<Services>().player.has_signal_tap();
         let bar_max = if self.chrome_visible {
             0.
         } else {
@@ -625,7 +561,7 @@ impl CoverModeView {
         StackInputs {
             avail_w: f32::from(avail.width),
             avail_h: f32::from(avail.height),
-            spectrum_style,
+            meters,
             show_text,
             show_progress_bar,
             bar_max,
@@ -720,8 +656,8 @@ impl CoverModeView {
             self._full_cover_task = None;
             self.release_full_cover(cx);
             self.end_cover_slide(cx);
-            self.spectrum
-                .update(cx, |spectrum, cx| spectrum.set_wanted(false, cx));
+            self.meters
+                .update(cx, |meters, cx| meters.set_wanted(false, cx));
             self.snow.update(cx, |snow, _| snow.clear());
         }
         cx.notify();
@@ -933,7 +869,6 @@ impl CoverModeView {
         let (cache, library) = (services.cover_art_cache.clone(), services.library.clone());
         let new_thumb = cache.borrow_mut().get_large(cover, &library, cx);
         if self.cover_art_id != cover {
-            self.ink_thumb = None;
             if animate && (self.large_cover.is_some() || self.full_cover.is_some()) {
                 self.start_cover_slide(index, cx);
             } else {
@@ -949,15 +884,6 @@ impl CoverModeView {
             }
         }
         self.queue_index = index;
-        let thumb = self
-            .large_cover
-            .as_ref()
-            .map(|image| Arc::as_ptr(image) as usize);
-        if thumb != self.ink_thumb {
-            self.ink_thumb = thumb;
-            let luma = self.large_cover.as_deref().map_or(1., bottom_edge_luma);
-            self.spectrum.update(cx, |s, _| s.set_cover_luma(luma));
-        }
         cx.notify();
     }
 
@@ -1068,7 +994,7 @@ impl Render for CoverModeView {
         let StackInputs {
             avail_w,
             avail_h,
-            spectrum_style,
+            meters,
             show_text,
             show_progress_bar,
             bar_max,
@@ -1111,37 +1037,31 @@ impl Render for CoverModeView {
         let show_bar = !self.chrome_visible && controls_t > 0.;
         let bar_reserve = if show_bar { bar_max * controls_t } else { 0. };
         let StackLayout {
-            spectrum,
+            strip_h,
             drop,
             max_w,
             cover_w,
             cover_h,
-            column_w,
         } = stack_layout(
             avail_w,
             avail_h,
             self.cover_aspect,
-            spectrum_style,
+            meters,
             bar_reserve + text_h,
             bar_max + text_h,
             show_text,
         );
-        let strip_h = spectrum.strip_height();
-        let progress_w = column_w * COVER_PROGRESS_W_FRAC;
-        let wanted = self.active && spectrum != SpectrumSlot::Off;
-        self.spectrum
-            .update(cx, |spectrum, cx| spectrum.set_wanted(wanted, cx));
+        let progress_w = cover_w * COVER_PROGRESS_W_FRAC;
+        let wanted = self.active && strip_h.is_some();
+        self.meters
+            .update(cx, |meters, cx| meters.set_wanted(wanted, cx));
         let snowing =
             self.active && self.show_snow && self.is_playing && !self.track_title.is_empty();
         let cap = self.snow.update(cx, |snow, cx| {
             snow.set_falling(snowing && snow.in_season(), cx);
             snow.cap()
         });
-        let cap_room = match spectrum {
-            SpectrumSlot::Below { .. } => SPECTRUM_MARGIN_V,
-            _ => COVER_MARGIN,
-        };
-        let capped = |cover: Div| Cap::over(cap.as_ref(), cover, cover_w, cover_h, cap_room);
+        let capped = |cover: Div| Cap::over(cap.as_ref(), cover, cover_w, cover_h, COVER_MARGIN);
 
         let shadow = vec![BoxShadow {
             color: gpui::black().opacity(0.5),
@@ -1172,27 +1092,6 @@ impl Render for CoverModeView {
                         .bottom(px(-COVER_BAR_H * (1. - controls_t)))
                         .opacity(controls_t),
                 )
-        });
-
-        let spectrum_block = match spectrum {
-            SpectrumSlot::Below { gap, height } => Some(
-                div()
-                    .flex_shrink_0()
-                    .mt(px(gap))
-                    .w(px(column_w))
-                    .h(px(height))
-                    .child(self.spectrum.clone()),
-            ),
-            _ => None,
-        };
-        let spectrum_overlay = (spectrum == SpectrumSlot::Overlay).then(|| {
-            div()
-                .absolute()
-                .left_0()
-                .bottom_0()
-                .w(px(cover_w))
-                .h(px(cover_h * spectrum_view::COVER_FRACTION))
-                .child(self.spectrum.clone())
         });
 
         let cover_square = if self.sliding {
@@ -1277,14 +1176,7 @@ impl Render for CoverModeView {
                     .justify_center()
                     .pt(px(drop))
                     .when_some(strip_h, |d, height| d.pb(px(height)))
-                    .child(match spectrum_overlay {
-                        Some(overlay) => div()
-                            .relative()
-                            .flex_shrink_0()
-                            .child(cover_square)
-                            .child(overlay),
-                        None => cover_square,
-                    })
+                    .child(cover_square)
                     .when(show_text, |d| {
                         let mut row = h_flex()
                             .px(px(COVER_MARGIN))
@@ -1352,7 +1244,6 @@ impl Render for CoverModeView {
                         }
                         d.child(row.mt(px(COVER_TEXT_GAP)))
                     })
-                    .when_some(spectrum_block, |d, block| d.child(block))
                     .when(show_progress_bar, |d| {
                         d.child(
                             div()
@@ -1384,150 +1275,22 @@ impl Render for CoverModeView {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpectrumSlot, sniff_image_format, spectrum_view, stack_layout};
-    use crate::settings_store::SpectrumStyle;
+    use super::{sniff_image_format, stack_layout};
     use gpui::ImageFormat;
 
     #[test]
-    fn cover_is_sized_as_without_spectrum_unless_a_block_takes_room() {
-        for show_text in [false, true] {
-            let off = stack_layout(1400., 900., Some(1.), None, 76., 76., show_text);
-            let overlay = stack_layout(
-                1400.,
-                900.,
-                Some(1.),
-                Some(SpectrumStyle::Cover),
-                76.,
-                76.,
-                show_text,
-            );
-            assert_eq!(overlay.spectrum, SpectrumSlot::Overlay);
-            assert_eq!(
-                (
-                    overlay.drop,
-                    overlay.cover_w,
-                    overlay.cover_h,
-                    overlay.column_w
-                ),
-                (off.drop, off.cover_w, off.cover_h, off.column_w)
-            );
-            let cramped = stack_layout(
-                1400.,
-                300.,
-                Some(1.),
-                Some(SpectrumStyle::Analyzer),
-                76.,
-                76.,
-                show_text,
-            );
-            let cramped_off = stack_layout(1400., 300., Some(1.), None, 76., 76., show_text);
-            assert_eq!(cramped, cramped_off);
-        }
-    }
-
-    #[test]
-    fn every_block_takes_the_same_width() {
-        for style in [SpectrumStyle::Zones, SpectrumStyle::Analyzer] {
-            let layout = stack_layout(1400., 900., Some(1.), Some(style), 76., 76., true);
-            assert!(
-                matches!(layout.spectrum, SpectrumSlot::Below { .. }),
-                "{style:?}"
-            );
-            assert_eq!(layout.column_w, spectrum_view::WIDE_MAX_WIDTH, "{style:?}");
-            assert!(layout.cover_w < layout.column_w, "{style:?}");
-        }
-    }
-
-    #[test]
-    fn the_silhouette_strip_shortens_the_view_and_leaves_the_rest_as_without_it() {
-        for show_text in [false, true] {
-            let layout = stack_layout(
-                1400.,
-                900.,
-                Some(1.),
-                Some(SpectrumStyle::Silhouette),
-                0.,
-                0.,
-                show_text,
-            );
-            let SpectrumSlot::Strip { height } = layout.spectrum else {
-                panic!("{layout:?}");
-            };
-            let shorter = stack_layout(1400., 900. - height, Some(1.), None, 0., 0., show_text);
-            assert_eq!(
-                (
-                    layout.drop,
-                    layout.max_w,
-                    layout.cover_w,
-                    layout.cover_h,
-                    layout.column_w
-                ),
-                (
-                    shorter.drop,
-                    shorter.max_w,
-                    shorter.cover_w,
-                    shorter.cover_h,
-                    shorter.column_w
-                )
-            );
-        }
-    }
-
-    #[test]
-    fn a_strip_that_would_squeeze_the_cover_is_left_out() {
-        let cramped = stack_layout(
-            1400.,
-            300.,
-            Some(1.),
-            Some(SpectrumStyle::Silhouette),
-            76.,
-            76.,
-            true,
+    fn the_meter_bar_shortens_the_view_and_is_left_out_when_cramped() {
+        let layout = stack_layout(1400., 900., Some(1.), true, 0., 0., true);
+        let height = layout.strip_h.expect("room for the bar");
+        let shorter = stack_layout(1400., 900. - height, Some(1.), false, 0., 0., true);
+        assert_eq!(
+            (layout.cover_w, layout.cover_h),
+            (shorter.cover_w, shorter.cover_h)
         );
         assert_eq!(
-            cramped,
-            stack_layout(1400., 300., Some(1.), None, 76., 76., true)
+            stack_layout(1400., 300., Some(1.), true, 76., 76., true),
+            stack_layout(1400., 300., Some(1.), false, 76., 76., true)
         );
-        let tight = stack_layout(
-            1400.,
-            420.,
-            Some(1.),
-            Some(SpectrumStyle::Silhouette),
-            76.,
-            76.,
-            true,
-        );
-        let SpectrumSlot::Strip { height } = tight.spectrum else {
-            panic!("{tight:?}");
-        };
-        assert!(tight.cover_h >= super::COVER_MIN_SIDE - 1e-3, "{tight:?}");
-        assert!(height + tight.cover_h + super::COVER_MARGIN * 2. + 76. <= 420. + 1e-3);
-    }
-
-    #[test]
-    fn the_strip_keeps_its_height_while_the_control_bar_slides() {
-        let text = super::COVER_TEXT_GAP + super::COVER_TEXT_LINE;
-        let bar = super::COVER_BAR_GAP + super::COVER_BAR_H;
-        for avail_h in [330., 380., 1000.] {
-            let slots: Vec<_> = (0..=10)
-                .map(|step| {
-                    stack_layout(
-                        1400.,
-                        avail_h,
-                        Some(1.),
-                        Some(SpectrumStyle::Silhouette),
-                        text + bar * step as f32 / 10.,
-                        text + bar,
-                        true,
-                    )
-                    .spectrum
-                })
-                .collect();
-            assert!(
-                slots.iter().all(|slot| *slot == slots[0]),
-                "{avail_h}: {slots:?}"
-            );
-        }
     }
 
     #[test]

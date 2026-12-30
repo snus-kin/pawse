@@ -2,7 +2,7 @@
 
 The GPUI app: the files directly in `crates/pawse/src` that have no folder of their own.
 Folder modules (`library_views`, `track_list`, `servers`, `remote_media`, `cast`,
-`similar_tracks`, `tools`, `sleep_timer`, `cover_skin`, `main_view`, `spectrum_view`,
+`similar_tracks`, `tools`, `sleep_timer`, `cover_skin`, `main_view`, `meters_view`,
 `snow`, `lyrics_blur`, `mini_player`, `normalization`) have their own
 `doc.md`; the library crates have theirs.
 
@@ -125,7 +125,7 @@ Integrations:
   instead of gpui's default ~30, which stutters the lyrics autoscroll; 60 rather than
   uncapped is the owner's call. gpui throttles only frames requested with `on_next_frame`
   (`request_animation_frame`, `with_animation`); timer loops that notify are not capped,
-  so the spectrum lowers itself (`spectrum_view/doc.md`).
+  so the spectrum lowers itself (`meters_view/doc.md`).
 - Closing the last window quits on Windows and Linux unless `tray_bridge::park` keeps
   the app in the tray ("Tray"). There the quit mode is `QuitMode::Explicit` and the
   `on_window_closed` observer quits: gpui's default quits after the observers have run,
@@ -788,40 +788,14 @@ Integrations:
   blur radius is the Gaussian's sigma, and the offset is vertical), so what is left of
   its tail at the clip edge `COVER_MARGIN` away is under one 8-bit step and shows no
   step at the lyrics panel.
-- Spectrum (`spectrum_view/doc.md`): shown when `spectrum_visible`, a track is loaded and
-  `Player::signal_tap` has a tap (not while casting to a renderer). The stack is cover →
-  caption → spectrum block → progress → control bar: the narrow group (cover, caption) on
-  top, the wide one (block, progress, bar) under it. On the cover style the spectrum sits
-  over the cover's bottom `COVER_FRACTION` instead of taking a block. The silhouette takes
-  no block either: it is a strip pinned to the view's bottom edge across its whole width
-  (window edge to the lyrics or queue panel), right above the footer or the window edge.
-  In Full screen it runs on under the lyrics panel up to the queue. `MainView` paints the
-  spectrum entity in both modes (`stage::Strip`), under the content: along the cover
-  area's bottom with the chrome shown, along the pane that holds cover area and lyrics
-  panel in Full screen. The cover view never paints it and only reserves its height in
-  its stack; the height comes from `CoverModeView::strip_height`, the same
-  `stack_inputs` and `stack_layout` the cover view renders from (on the measured size,
-  `None` before the first measure), so both agree in one frame.
-  Its height is its share of the view height (`Block::fit` with no gap), cut so the cover
-  keeps `COVER_MIN_SIDE` with the control bar fully shown whenever the bar can appear
-  (`under_max`), and the strip is left out below its minimum: the bar sliding in or out
-  never resizes or drops the strip. The bar is clipped to its own slot only while it
-  slides, so it rises from the strip's top edge instead of passing under its hover area;
-  once settled the clip is off, since the volume popup rises out of the slot. A block is
-  its style's share of the height left for cover and block (`Block::fit`, clamped), so
-  it scales with the window and grows while the control bar slides away, like the cover
-  does. It never takes the cover below `COVER_MIN_SIDE`; when even its minimum does not
-  fit, the block is left out and the spectrum is not run.
-  Every block (zones, analyzer) takes the width up to `WIDE_MAX_WIDTH`, never
-  narrower than the cover. The progress bar is `COVER_PROGRESS_W_FRAC` of what stands
-  above it, the block or else the cover. The control bar always spans the view less
-  `COVER_MARGIN` on each side (`max_w`), with or without the spectrum: transport centred,
-  volume, lyrics and queue in the right corner.
-  `stack_layout` places all of it from one `SpectrumSlot`: only a block changes the
-  stack. With one the vertical margins are `SPECTRUM_MARGIN_V` and the group is not
-  dropped, so the cover keeps the height the block takes; with the overlay, the strip, or
-  a block that does not fit, cover, margins and widths are exactly those without the
-  spectrum, in the view less the strip.
+- Meters (`meters_view/doc.md`): shown when `spectrum_visible`, a track is loaded and
+  `Player::signal_tap` has a tap (not while casting to a renderer). They are a strip pinned to
+  the view's bottom edge across its whole width, right above the footer or the window edge.
+  `MainView` paints the entity (`stage::Strip`), under the content; the cover view only
+  reserves its height, from `CoverModeView::strip_height`. The height is a share of the view
+  (`meters_view::BAR`), cut so the cover keeps `COVER_MIN_SIDE` with the control bar shown,
+  and the strip is left out below its minimum. The progress bar is `COVER_PROGRESS_W_FRAC`
+  of the cover; the control bar spans the view less `COVER_MARGIN` on each side.
 - The spectrum toggle (`cover_spectrum_button` in `main_view.rs`) sits under the Full
   screen button and fades with it; it writes `spectrum_visible`, is dimmed with its own
   tooltip while there is no tap, and its icon is static.
@@ -1587,15 +1561,8 @@ Owner's calls; ask before changing.
   to raw ALSA cards (`audio_output/src/doc.md`, Decisions).
 - The sleep-timer badge lives in the footer volume row in every layout, not in the title
   bar or beside the search field.
-- With the spectrum on, Cover view does not reserve the control bar's slot: cover and
-  spectrum grow into it as the bar hides and give it back as it slides in, animated, as
-  without the spectrum. Every block (zones, analyzer) is wider than the cover, not the
-  cover's width; the silhouette spans the whole view along its bottom, in Full screen
-  under the lyrics panel too but never under the queue; the spectrum on the cover
-  leaves the cover's size alone.
-  The caption stays with the cover and the progress with the block, so widths go narrow
-  then wide instead of alternating; the control bar's aux buttons sit in the view's
-  corner in every style and without the spectrum.
+- With the meters on, Cover view does not reserve the control bar's slot: the cover grows into
+  it as the bar hides and gives it back as it slides in, animated, as without them.
 - The bit-perfect check/warning button and the exclusive-mode button keep their icons;
   redesigns of them were tried and rejected.
 - Full screen controls (bar, corner buttons, lyrics tabs, traffic lights) appear only on
