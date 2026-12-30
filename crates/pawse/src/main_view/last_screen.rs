@@ -76,7 +76,7 @@ impl MainView {
 
         match last.screen {
             Screen::Library => {}
-            Screen::Settings(tab) => self.open_tab(tab, window, cx),
+            Screen::Settings(tab) => self.open_tab(tab, None, window, cx),
             Screen::Cover { full_screen } => {
                 self.set_cover_mode(true, cx);
                 if full_screen {

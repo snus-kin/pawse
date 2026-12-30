@@ -242,25 +242,6 @@ impl SettingPage {
         self.groups.push(group);
         self
     }
-
-    /// One page for each card, named after it (or after this page).
-    pub fn split(&self) -> Vec<SettingPage> {
-        self.groups
-            .iter()
-            .map(|group| {
-                let mut group = group.clone();
-                let title = group.title.take().unwrap_or_else(|| self.title.clone());
-                SettingPage::new(title).group(group)
-            })
-            .collect()
-    }
-
-    /// Where the card with this anchor sits in the page.
-    pub fn anchor_position(&self, anchor: &str) -> Option<usize> {
-        self.groups
-            .iter()
-            .position(|group| group.anchor.as_ref().is_some_and(|a| a.as_ref() == anchor))
-    }
 }
 
 /// Persistent state for the widget: which tab is active and the content scroll
@@ -282,6 +263,7 @@ pub struct Settings {
     request: u64,
     on_page_change: Option<PageChangeHandler>,
     sidebar: bool,
+    divider: Option<usize>,
 }
 
 type PageChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
@@ -296,12 +278,19 @@ impl Settings {
             request: 0,
             on_page_change: None,
             sidebar: false,
+            divider: None,
         }
     }
 
     /// Lists the tabs down the left side, for when there are many.
     pub fn sidebar(mut self) -> Self {
         self.sidebar = true;
+        self
+    }
+
+    /// Draws a line in the sidebar above the tab at `index`.
+    pub fn divider_before(mut self, index: usize) -> Self {
+        self.divider = Some(index);
         self
     }
 
@@ -457,6 +446,9 @@ impl RenderOnce for Settings {
                     .flex_shrink_0()
                     .px_2()
                     .py_1()
+                    .when(self.divider == Some(i), |tab| {
+                        tab.mt_2().border_t_1().border_color(cx.theme().border)
+                    })
                     .rounded_md()
                     .text_sm()
                     .cursor_pointer()
