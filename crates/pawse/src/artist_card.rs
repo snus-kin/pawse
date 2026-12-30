@@ -5,8 +5,9 @@ use std::sync::Arc;
 use artist_info::{ArtistFacts, Bio, Error, Kind, Lookup, Membership, Query};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Div, Entity, FontWeight, Hsla, InteractiveElement, ParentElement,
-    RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, div, px,
+    AnyElement, App, AppContext, Context, Div, Entity, FontWeight, Hsla, InteractiveElement,
+    ParentElement, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    div, px,
 };
 use gpui_component::{h_flex, v_flex};
 use music_library::ArtistInfoRow;
@@ -30,9 +31,16 @@ const GENRES_SHOWN: usize = 3;
 const BIO_LINES: usize = 3;
 pub const HEADER_HEIGHT: f32 = 182.;
 
+/// "Member of: A, B" with the names it was made from, so they can be linked.
+pub struct MemberLine {
+    pub text: String,
+    pub names: Vec<String>,
+}
+
 pub struct Card {
     pub photo: Option<Arc<RenderImage>>,
     pub lines: Vec<SharedString>,
+    pub members: Option<MemberLine>,
     pub bio: Option<Bio>,
 }
 
@@ -594,21 +602,19 @@ fn build_card(
     photo: Option<Arc<RenderImage>>,
     strings: &ArtistCardStrings,
 ) -> Option<Card> {
-    let lines: Vec<SharedString> = [
-        origin_line(facts, strings),
-        genres_line(facts),
-        members_line(facts, strings),
-    ]
-    .into_iter()
-    .flatten()
-    .map(SharedString::from)
-    .collect();
-    if lines.is_empty() && photo.is_none() && facts.bio.is_none() {
+    let members = member_line(facts, strings);
+    let lines: Vec<SharedString> = [origin_line(facts, strings), genres_line(facts)]
+        .into_iter()
+        .flatten()
+        .map(SharedString::from)
+        .collect();
+    if lines.is_empty() && members.is_none() && photo.is_none() && facts.bio.is_none() {
         return None;
     }
     Some(Card {
         photo,
         lines,
+        members,
         bio: facts.bio.clone(),
     })
 }
@@ -652,6 +658,10 @@ fn genres_line(facts: &ArtistFacts) -> Option<String> {
 }
 
 fn members_line(facts: &ArtistFacts, strings: &ArtistCardStrings) -> Option<String> {
+    member_line(facts, strings).map(|line| line.text)
+}
+
+fn member_line(facts: &ArtistFacts, strings: &ArtistCardStrings) -> Option<MemberLine> {
     if !facts.members.is_empty() {
         let current: Vec<&Membership> = facts.members.iter().filter(|m| m.current).collect();
         let shown = if current.is_empty() {
@@ -659,14 +669,40 @@ fn members_line(facts: &ArtistFacts, strings: &ArtistCardStrings) -> Option<Stri
         } else {
             current
         };
-        return Some(strings.members(&names(&shown)));
+        return Some(MemberLine {
+            text: strings.members(&names(&shown)),
+            names: shown.iter().map(|m| m.name.clone()).collect(),
+        });
     }
     if !facts.member_of.is_empty() {
         let mut bands: Vec<&Membership> = facts.member_of.iter().collect();
         bands.sort_by_key(|m| !m.current);
-        return Some(strings.member_of(&names(&bands)));
+        return Some(MemberLine {
+            text: strings.member_of(&names(&bands)),
+            names: bands.iter().map(|m| m.name.clone()).collect(),
+        });
     }
     None
+}
+
+/// `text` cut into runs, each flagged when it is one of `names`, found in order.
+pub fn segments(text: &str, names: &[String]) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    for name in names {
+        let Some(at) = rest.find(name.as_str()) else {
+            continue;
+        };
+        if at > 0 {
+            out.push((rest[..at].to_string(), false));
+        }
+        out.push((name.clone(), true));
+        rest = &rest[at + name.len()..];
+    }
+    if !rest.is_empty() {
+        out.push((rest.to_string(), false));
+    }
+    out
 }
 
 fn names(list: &[&Membership]) -> String {
@@ -679,6 +715,7 @@ fn names(list: &[&Membership]) -> String {
 pub fn card_header(
     card: &Card,
     name: SharedString,
+    members: Option<AnyElement>,
     controls: Div,
     muted_fg: Hsla,
     fallback_bg: Hsla,
@@ -722,6 +759,7 @@ pub fn card_header(
                         .text_ellipsis()
                         .child(text.clone())
                 }))
+                .children(members)
                 .when_some(bio, |column, bio| {
                     let text = bio.text.clone();
                     column.child(
@@ -820,6 +858,21 @@ mod tests {
             members_line(&person, strings()).as_deref(),
             Some("Member of: Bad Meets Evil, D12")
         );
+    }
+
+    #[test]
+    fn member_names_are_found_in_the_line_in_order() {
+        let names = vec!["Bad Meets Evil".to_string(), "D12".to_string()];
+        assert_eq!(
+            segments("Member of: Bad Meets Evil, D12", &names),
+            vec![
+                ("Member of: ".to_string(), false),
+                ("Bad Meets Evil".to_string(), true),
+                (", ".to_string(), false),
+                ("D12".to_string(), true),
+            ]
+        );
+        assert_eq!(segments("none", &[]), vec![("none".to_string(), false)]);
     }
 
     #[test]

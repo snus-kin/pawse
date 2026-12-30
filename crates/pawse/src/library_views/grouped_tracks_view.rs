@@ -176,6 +176,8 @@ pub struct GroupedTracksView {
     _status_subscription: Subscription,
     _library_subscription: Subscription,
     card: Option<Rc<Card>>,
+    /// Lower-cased names on the card's member line that are artists in the library.
+    member_links: HashMap<String, i64>,
     _card_observer: Option<Subscription>,
     _lang_subscription: Subscription,
     _settings_observer: Subscription,
@@ -367,6 +369,7 @@ impl GroupedTracksView {
             _engine_subscription: engine_subscription,
             _status_subscription: status_subscription,
             _library_subscription: library_subscription,
+            member_links: member_links(card.as_deref(), cx),
             card,
             _card_observer: card_observer,
             _lang_subscription: lang_subscription,
@@ -393,6 +396,7 @@ impl GroupedTracksView {
             return;
         }
         let before = header_height(self.card.as_deref());
+        self.member_links = member_links(card.as_deref(), cx);
         self.card = card;
         let delta = header_height(self.card.as_deref()) - before;
         self.rebuild_items();
@@ -585,6 +589,65 @@ impl GroupedTracksView {
             Scope::Genre { .. } => tr().no_tracks_for_genre.clone(),
         }
     }
+}
+
+fn member_links(card: Option<&Card>, cx: &App) -> HashMap<String, i64> {
+    let Some(members) = card.and_then(|card| card.members.as_ref()) else {
+        return HashMap::new();
+    };
+    let wanted: HashSet<String> = members.names.iter().map(|n| n.to_lowercase()).collect();
+    let grouping = cx.global::<SettingsStore>().artists_grouping();
+    cx.global::<Services>()
+        .library
+        .artists(grouping)
+        .into_iter()
+        .filter(|artist| wanted.contains(&artist.name.to_lowercase()))
+        .map(|artist| (artist.name.to_lowercase(), artist.id))
+        .collect()
+}
+
+/// The member line with the names that are in the library as links to their pages.
+fn member_line_element(
+    view: &GroupedTracksView,
+    muted_fg: Hsla,
+    cx: &mut Context<GroupedTracksView>,
+) -> Option<gpui::AnyElement> {
+    let line = view.card.as_ref()?.members.as_ref()?;
+    let parts = crate::artist_card::segments(&line.text, &line.names)
+        .into_iter()
+        .enumerate()
+        .map(|(ix, (text, is_name))| {
+            let piece = div().flex_shrink_0().whitespace_nowrap();
+            match is_name
+                .then(|| view.member_links.get(&text.to_lowercase()))
+                .flatten()
+            {
+                Some(&artist_id) => piece
+                    .id(("member_link", ix))
+                    .cursor_pointer()
+                    .border_b(px(1.))
+                    .border_color(gpui::transparent_black())
+                    .hover(|s| s.border_color(muted_fg))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(NavigateToArtistRequested {
+                            artist_id,
+                            track_id: None,
+                        });
+                    }))
+                    .child(text)
+                    .into_any_element(),
+                None => piece.child(text).into_any_element(),
+            }
+        });
+    Some(
+        h_flex()
+            .h(px(20.))
+            .overflow_hidden()
+            .text_sm()
+            .text_color(muted_fg)
+            .children(parts)
+            .into_any_element(),
+    )
 }
 
 fn header_height(card: Option<&Card>) -> f32 {
@@ -1181,9 +1244,11 @@ fn page_header(
     if let (Some(card), Scope::Artist { id, .. }) = (&view.card, &view.scope) {
         let controls =
             artist_header_controls(h_flex().gap_1().items_center(), view, *id, muted_fg, cx);
+        let members = member_line_element(view, muted_fg, cx);
         return card_header(
             card,
             view.header_name(),
+            members,
             controls,
             muted_fg,
             Colors::secondary(cx),
