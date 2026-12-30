@@ -78,6 +78,8 @@ struct AlbumGroup {
     artist: Option<(i64, SharedString)>,
     /// Artist page: the other artists of a joint release, as "with Y".
     with: Option<SharedString>,
+    /// Genre view: each album artist, when there are several.
+    credited: Vec<(i64, SharedString)>,
     year_label: Option<SharedString>,
     cover: Option<Arc<Image>>,
     has_credits: bool,
@@ -97,6 +99,7 @@ struct AlbumMeta {
     artist: Option<(i64, SharedString)>,
     /// Every album artist, for the "with" line on an artist's page.
     artists: Vec<String>,
+    credited: Vec<(i64, SharedString)>,
 }
 
 #[derive(Clone)]
@@ -885,6 +888,11 @@ fn album_meta(library: &LibraryService) -> HashMap<i64, AlbumMeta> {
             let meta = AlbumMeta {
                 title: album.title.into(),
                 artist,
+                credited: album
+                    .credited()
+                    .into_iter()
+                    .map(|(id, name)| (id, name.into()))
+                    .collect(),
                 artists: album.artists,
             };
             (album.id, meta)
@@ -973,6 +981,10 @@ fn group_runs(
             album_title,
             artist,
             with,
+            credited: meta
+                .filter(|_| with_artist)
+                .map(|m| m.credited.clone())
+                .unwrap_or_default(),
             year_label: track.year.map(|y| y.to_string().into()),
             cover,
             has_credits: !row.credit.is_empty(),
@@ -1168,6 +1180,15 @@ fn artist_album_header(
             .into_any_element(),
     };
     let artist_el = group.artist.clone().map(|(artist_id, name)| {
+        if group.credited.len() > 1 {
+            return super::credit_links::credit_links(
+                "grouped_album_artist",
+                g_ix,
+                &group.credited,
+                muted_fg,
+                cx,
+            );
+        }
         div()
             .id(("grouped_album_artist", g_ix))
             .cursor_pointer()
@@ -1180,6 +1201,7 @@ fn artist_album_header(
                 });
             }))
             .child(name)
+            .into_any_element()
     });
     let has_artist = artist_el.is_some();
     let has_year = year.is_some();

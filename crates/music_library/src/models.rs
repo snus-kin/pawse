@@ -81,9 +81,20 @@ pub struct AlbumSummary {
     pub artist_id: Option<i64>,
     /// Every album artist in order; `artist_name` is the first.
     pub artists: Vec<String>,
+    /// Ids of `artists`, same order.
+    pub artist_ids: Vec<i64>,
 }
 
 impl AlbumSummary {
+    /// Each album artist with its id, in credit order.
+    pub fn credited(&self) -> Vec<(i64, String)> {
+        self.artist_ids
+            .iter()
+            .copied()
+            .zip(self.artists.iter().cloned())
+            .collect()
+    }
+
     /// How the release is credited when shown: "X & Y" for a joint release.
     pub fn credit(&self) -> String {
         if self.artists.len() > 1 {

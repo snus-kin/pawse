@@ -33,8 +33,8 @@ pub struct AlbumInfo {
     album_id: i64,
     title: SharedString,
     artist_name: SharedString,
-    /// Every album artist, for display; `artist_name` stays the first, the lookup key.
-    artist_credit: SharedString,
+    /// Every album artist when there are several; `artist_name` stays the first, the lookup key.
+    artists: Vec<(i64, SharedString)>,
     artist_id: Option<i64>,
     year: Option<i32>,
     cover: Option<Arc<RenderImage>>,
@@ -191,7 +191,11 @@ impl AlbumInfo {
             album_id: album.id,
             title: album.title.clone().into(),
             artist_name: album.artist_name.clone().into(),
-            artist_credit: album.credit().into(),
+            artists: album
+                .credited()
+                .into_iter()
+                .map(|(id, name)| (id, name.into()))
+                .collect(),
             artist_id: album.artist_id,
             year: album.year,
             cover,
@@ -374,7 +378,9 @@ impl Render for AlbumInfo {
                     })
                     .child(title_text),
             )
-            .child(if let Some(aid) = artist_id {
+            .child(if self.artists.len() > 1 {
+                super::credit_links::credit_links("al_artist", 0, &self.artists, muted_fg, cx)
+            } else if let Some(aid) = artist_id {
                 h_flex()
                     .child(
                         div()
@@ -390,14 +396,14 @@ impl Render for AlbumInfo {
                                     track_id: None,
                                 });
                             }))
-                            .child(self.artist_credit.clone()),
+                            .child(self.artist_name.clone()),
                     )
                     .into_any_element()
             } else {
                 div()
                     .text_sm()
                     .text_color(muted_fg)
-                    .child(self.artist_credit.clone())
+                    .child(self.artist_name.clone())
                     .into_any_element()
             })
             .child(if let Some(year) = self.year {
