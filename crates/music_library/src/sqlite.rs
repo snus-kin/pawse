@@ -2778,7 +2778,8 @@ impl LibraryRepository for SqliteLibrary {
         let mut explicit: HashMap<i64, Vec<i64>> = HashMap::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT track_id, artist_id FROM track_album_artists ORDER BY track_id, position",
+                "SELECT ta.track_id, ta.artist_id FROM track_album_artists ta \
+                 JOIN artists a ON a.id = ta.artist_id ORDER BY ta.track_id, ta.position",
             )?;
             let rows =
                 stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
@@ -2811,7 +2812,7 @@ impl LibraryRepository for SqliteLibrary {
         let mut albums: Vec<(i64, Vec<AlbumTrackArtists>)> = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT t.id, t.album_id FROM tracks t WHERE t.album_id IS NOT NULL \
+                "SELECT t.id, t.album_id FROM tracks t JOIN albums al ON al.id = t.album_id \
                  ORDER BY t.album_id, t.disc_number, COALESCE(t.track_number, 999999), t.path",
             )?;
             let rows =
