@@ -63,6 +63,7 @@ pub static SV: Strings = lang! {
     cover_expand: "Förstora omslaget",
     cover_copy: "Kopiera omslaget",
     cover_save: "Spara omslaget…",
+    bio_source: "Källa",
     server_username: "Användarnamn",
     server_password: "Lösenord",
     server_connect: "Anslut",

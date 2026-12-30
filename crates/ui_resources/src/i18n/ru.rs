@@ -63,6 +63,7 @@ pub static RU: Strings = lang! {
     cover_expand: "Увеличить обложку",
     cover_copy: "Копировать обложку",
     cover_save: "Сохранить обложку…",
+    bio_source: "Источник",
     server_username: "Имя пользователя",
     server_password: "Пароль",
     server_connect: "Подключить",

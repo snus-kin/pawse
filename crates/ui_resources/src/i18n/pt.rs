@@ -63,6 +63,7 @@ pub static PT: Strings = lang! {
     cover_expand: "Ampliar capa",
     cover_copy: "Copiar capa",
     cover_save: "Salvar capa…",
+    bio_source: "Fonte",
     server_username: "Usuário",
     server_password: "Senha",
     server_connect: "Conectar",

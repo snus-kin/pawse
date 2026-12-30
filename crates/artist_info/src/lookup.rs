@@ -6,7 +6,7 @@ use cover_search::{Error, agent, get_bytes, musicbrainz_turn};
 use ureq::Agent;
 
 use crate::musicbrainz::{self, ArtistFacts, VARIOUS_ARTISTS};
-use crate::{Candidate, TitlePage, deezer};
+use crate::{Bio, Candidate, TitlePage, deezer, wikipedia};
 
 const BUSY_RETRIES: u32 = 2;
 const BUSY_PAUSE: Duration = Duration::from_secs(2);
@@ -65,6 +65,39 @@ impl Lookup {
             photo,
             photo_pending,
         }))
+    }
+
+    /// The Wikipedia text about an artist, once MusicBrainz knows the Wikidata item.
+    /// Fills `wikidata` for a row saved before it was kept.
+    pub fn artist_bio(&self, facts: &mut ArtistFacts, lang: &str) -> Result<Option<Bio>, Error> {
+        if facts.wikidata.is_none() && !facts.mbid.is_empty() {
+            let fresh = self.musicbrainz(|agent| musicbrainz::details(agent, &facts.mbid))?;
+            facts.wikidata = fresh.wikidata;
+        }
+        match &facts.wikidata {
+            Some(qid) => wikipedia::summary(&self.agent, qid, lang),
+            None => Ok(None),
+        }
+    }
+
+    /// The Wikipedia text about one of an artist's albums.
+    pub fn album_bio(
+        &self,
+        artist_mbid: &str,
+        title: &str,
+        lang: &str,
+    ) -> Result<Option<Bio>, Error> {
+        let Some(group) =
+            self.musicbrainz(|agent| musicbrainz::release_group_id(agent, artist_mbid, title))?
+        else {
+            return Ok(None);
+        };
+        let Some(qid) =
+            self.musicbrainz(|agent| musicbrainz::release_group_wikidata(agent, &group))?
+        else {
+            return Ok(None);
+        };
+        wikipedia::summary(&self.agent, &qid, lang)
     }
 
     pub fn photo(&self, query: &Query, facts: &mut ArtistFacts) -> Result<Option<Vec<u8>>, Error> {

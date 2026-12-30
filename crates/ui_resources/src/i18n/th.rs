@@ -63,6 +63,7 @@ pub static TH: Strings = lang! {
     cover_expand: "ขยายปก",
     cover_copy: "คัดลอกปก",
     cover_save: "บันทึกปก…",
+    bio_source: "แหล่งที่มา",
     server_username: "ชื่อผู้ใช้",
     server_password: "รหัสผ่าน",
     server_connect: "เชื่อมต่อ",

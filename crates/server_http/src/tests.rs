@@ -206,3 +206,15 @@ fn a_fallback_that_fails_for_another_reason_reports_that_reason() {
     });
     assert!(matches!(result, Err(ureq::Error::Timeout(_))));
 }
+
+#[test]
+fn a_biography_in_html_becomes_plain_paragraphs() {
+    let html = "Korn &amp; friends are a band.<br/>They play <b>nu metal</b>.<br><br>\
+                <a href=\"https://www.last.fm/music/Korn\">Read more on Last.fm</a>";
+    assert_eq!(
+        plain_text(html),
+        "Korn & friends are a band.\nThey play nu metal."
+    );
+    assert_eq!(plain_text("<p>One</p><p>Two</p>"), "One\n\nTwo");
+    assert_eq!(plain_text("  "), "");
+}

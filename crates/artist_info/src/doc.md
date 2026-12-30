@@ -16,6 +16,7 @@ Not here: the `artist_info` table, when to look up or retry, the card and photo 
   `Found`, the match rule, the 503 retry.
 - `musicbrainz.rs` — artist search, release-group browse, artist lookup. Parsers are pure and
   tested.
+- `wikipedia.rs` — `Bio`, and `summary`: Wikidata item → sitelink in the wanted language (else English) → REST summary. A disambiguation page is no text.
 - `deezer.rs` — artist page (fans, `picture_big`), artist search, album list, `best_picture`.
 
 ## The chain (`Lookup::find`)
@@ -84,3 +85,10 @@ Owner's calls; ask before changing.
 
 - MusicBrainz facts plus the Deezer photo only; Wikipedia was tried and dropped at the
   owner's request.
+
+## Bios
+
+`ArtistFacts` keeps the MusicBrainz Wikidata item (`wikidata`), the text (`bio`) and
+`bio_checked`. `Lookup::artist_bio` fetches the item again for a row saved without it;
+`Lookup::album_bio` finds the artist's release group by normalized title, then its Wikidata item.
+Servers are not asked here: the caller (`pawse/src/about.rs`) does that first.

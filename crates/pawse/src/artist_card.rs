@@ -2,16 +2,18 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use artist_info::{ArtistFacts, Error, Kind, Lookup, Membership, Query};
+use artist_info::{ArtistFacts, Bio, Error, Kind, Lookup, Membership, Query};
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Div, Entity, FontWeight, Hsla, ParentElement, RenderImage,
-    SharedString, Styled, Subscription, div, px,
+    App, AppContext, Context, Div, Entity, FontWeight, Hsla, InteractiveElement, ParentElement,
+    RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription, div, px,
 };
 use gpui_component::{h_flex, v_flex};
 use music_library::ArtistInfoRow;
 use ui_components::cover_thumb::artist_tile;
 use ui_resources::i18n::{ArtistCardStrings, active, artist_card_strings_for};
 
+use crate::about::{Sources, open_bio};
 use crate::artist_photos::PhotoTiles;
 use crate::cover_art_cache::{drop_atlas_tile, render_tile};
 use crate::library_service::{LibraryEvent, LibraryService};
@@ -25,11 +27,13 @@ const PHOTO_SIZE: f32 = 150.;
 const PHOTO_RADIUS: f32 = 6.;
 const TOP_PAD: f32 = 12.;
 const GENRES_SHOWN: usize = 3;
+const BIO_LINES: usize = 3;
 pub const HEADER_HEIGHT: f32 = 182.;
 
 pub struct Card {
     pub photo: Option<Arc<RenderImage>>,
     pub lines: Vec<SharedString>,
+    pub bio: Option<Bio>,
 }
 
 enum Slot {
@@ -53,6 +57,7 @@ fn slot_photo(slot: &Slot) -> Option<Arc<RenderImage>> {
 enum Step {
     Lookup(i64, String),
     Photo(i64, String, ArtistInfoRow),
+    Bio(String, ArtistInfoRow),
 }
 
 enum Indexed {
@@ -298,6 +303,7 @@ impl ArtistCards {
         self.indexing = true;
         let library = self.library.clone();
         let lookup = self.lookup.clone();
+        let sources = Sources::gather(cx);
         cx.spawn(async move |this, cx| {
             let steps = {
                 let library = library.clone();
@@ -313,7 +319,9 @@ impl ArtistCards {
                 }
                 let library = library.clone();
                 let lookup = lookup.clone();
-                let indexed = net_runtime::unblock(move || run_step(&lookup, &library, step)).await;
+                let sources = sources.clone();
+                let indexed =
+                    net_runtime::unblock(move || run_step(&lookup, &sources, &library, step)).await;
                 match indexed {
                     Indexed::Saved(name) => {
                         if this.update(cx, |this, cx| this.refresh(name, cx)).is_err() {
@@ -349,17 +357,94 @@ fn pending_steps(library: &LibraryService) -> Vec<Step> {
         .artists_pending_photo()
         .into_iter()
         .map(|(artist_id, name, row)| Step::Photo(artist_id, name, row));
-    lookups.chain(photos).collect()
+    let bios = library
+        .artists_pending_bio()
+        .into_iter()
+        .map(|(_, name, row)| Step::Bio(name, row));
+    lookups.chain(photos).chain(bios).collect()
 }
 
-fn run_step(lookup: &Lookup, library: &LibraryService, step: Step) -> Indexed {
+fn run_step(lookup: &Lookup, sources: &Sources, library: &LibraryService, step: Step) -> Indexed {
     match step {
-        Step::Lookup(artist_id, name) => index_one(lookup, library, artist_id, name),
+        Step::Lookup(artist_id, name) => index_one(lookup, sources, library, artist_id, name),
         Step::Photo(artist_id, name, row) => retry_photo(lookup, library, artist_id, name, row),
+        Step::Bio(name, row) => add_bio(lookup, sources, library, name, row),
     }
 }
 
-fn index_one(lookup: &Lookup, library: &LibraryService, artist_id: i64, name: String) -> Indexed {
+/// A text about the artist and, if a server has one, its picture over the other sources'.
+/// A text found nowhere is still a checked row: it is not asked for again.
+fn enrich(
+    lookup: &Lookup,
+    sources: &Sources,
+    name: &str,
+    facts: &mut ArtistFacts,
+    photo: &mut Option<Vec<u8>>,
+    photo_pending: &mut bool,
+) -> Result<(), Error> {
+    let (server_bio, server_image) = sources.artist(name);
+    if let Some(image) = server_image {
+        *photo = Some(image);
+        *photo_pending = false;
+    }
+    facts.bio = match server_bio {
+        Some(bio) => Some(bio),
+        None => match lookup.artist_bio(facts, &sources.lang) {
+            Err(Error::Status(code)) if is_permanent(code) => None,
+            other => other?,
+        },
+    };
+    facts.bio_checked = true;
+    Ok(())
+}
+
+fn add_bio(
+    lookup: &Lookup,
+    sources: &Sources,
+    library: &LibraryService,
+    name: String,
+    mut row: ArtistInfoRow,
+) -> Indexed {
+    let Some(mut facts) = row
+        .facts
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<ArtistFacts>(json).ok())
+    else {
+        return Indexed::Skipped;
+    };
+    if library.is_scanning() {
+        return Indexed::Scanning;
+    }
+    match enrich(
+        lookup,
+        sources,
+        &name,
+        &mut facts,
+        &mut row.photo,
+        &mut row.photo_pending,
+    ) {
+        Ok(()) => {}
+        Err(Error::Transport(e)) => {
+            log::warn!("artist info: offline, bio step stopped at {name}: {e}");
+            return Indexed::Offline;
+        }
+        Err(e) => {
+            log::warn!("artist info: bio failed for {name}: {e}");
+            return Indexed::Skipped;
+        }
+    }
+    row.facts = serde_json::to_string(&facts).ok();
+    library.save_artist_info(&name, &row);
+    Indexed::Saved(name)
+}
+
+fn index_one(
+    lookup: &Lookup,
+    sources: &Sources,
+    library: &LibraryService,
+    artist_id: i64,
+    name: String,
+) -> Indexed {
     let titles = library.artist_titles(artist_id);
     if library.is_scanning() {
         return Indexed::Scanning;
@@ -373,16 +458,47 @@ fn index_one(lookup: &Lookup, library: &LibraryService, artist_id: i64, name: St
         tracks: &titles.tracks,
     };
     let row = match lookup.find(&query) {
-        Ok(Some(found)) => ArtistInfoRow {
-            facts: serde_json::to_string(&found.facts).ok(),
-            photo: found.photo,
-            photo_pending: found.photo_pending,
-            fetched_at: titles.read_at,
-        },
-        Ok(None) => ArtistInfoRow {
-            fetched_at: titles.read_at,
-            ..ArtistInfoRow::default()
-        },
+        Ok(Some(found)) => {
+            let mut facts = found.facts;
+            let (mut photo, mut photo_pending) = (found.photo, found.photo_pending);
+            match enrich(
+                lookup,
+                sources,
+                &name,
+                &mut facts,
+                &mut photo,
+                &mut photo_pending,
+            ) {
+                Ok(()) => {}
+                Err(Error::Transport(e)) => {
+                    log::warn!("artist info: offline, stopping at {name}: {e}");
+                    return Indexed::Offline;
+                }
+                // Saved without the bio checked: the bio step tries again.
+                Err(e) => log::warn!("artist info: bio failed for {name}: {e}"),
+            }
+            ArtistInfoRow {
+                facts: serde_json::to_string(&facts).ok(),
+                photo,
+                photo_pending,
+                fetched_at: titles.read_at,
+            }
+        }
+        Ok(None) => {
+            // MusicBrainz does not know the artist, a server still may.
+            let (bio, image) = sources.artist(&name);
+            let facts = (bio.is_some() || image.is_some()).then(|| ArtistFacts {
+                bio,
+                bio_checked: true,
+                ..ArtistFacts::default()
+            });
+            ArtistInfoRow {
+                facts: facts.and_then(|facts| serde_json::to_string(&facts).ok()),
+                photo: image,
+                photo_pending: false,
+                fetched_at: titles.read_at,
+            }
+        }
         Err(Error::Transport(e)) => {
             log::warn!("artist info: offline, stopping at {name}: {e}");
             return Indexed::Offline;
@@ -487,10 +603,14 @@ fn build_card(
     .flatten()
     .map(SharedString::from)
     .collect();
-    if lines.is_empty() && photo.is_none() {
+    if lines.is_empty() && photo.is_none() && facts.bio.is_none() {
         return None;
     }
-    Some(Card { photo, lines })
+    Some(Card {
+        photo,
+        lines,
+        bio: facts.bio.clone(),
+    })
 }
 
 fn origin_line(facts: &ArtistFacts, strings: &ArtistCardStrings) -> Option<String> {
@@ -563,6 +683,8 @@ pub fn card_header(
     muted_fg: Hsla,
     fallback_bg: Hsla,
 ) -> Div {
+    let bio = card.bio.clone();
+    let title = name.clone();
     h_flex()
         .w_full()
         .h(px(HEADER_HEIGHT))
@@ -599,7 +721,21 @@ pub fn card_header(
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(text.clone())
-                })),
+                }))
+                .when_some(bio, |column, bio| {
+                    let text = bio.text.clone();
+                    column.child(
+                        div()
+                            .id("artist-bio")
+                            .text_sm()
+                            .cursor_pointer()
+                            .line_clamp(BIO_LINES)
+                            .on_click(move |_, window, cx| {
+                                open_bio(title.clone(), bio.clone(), window, cx)
+                            })
+                            .child(text),
+                    )
+                }),
         )
         .child(controls)
 }
@@ -699,6 +835,18 @@ mod tests {
         assert!(is_permanent(410));
         assert!(!is_permanent(429));
         assert!(!is_permanent(503));
+    }
+
+    #[test]
+    fn a_bio_alone_makes_a_card() {
+        let mut bare = facts(Kind::Group, None, None, false);
+        bare.bio = Some(Bio {
+            text: "A band.".into(),
+            source: "Wikipedia".into(),
+            url: None,
+        });
+        let card = build_card(&bare, None, strings()).unwrap();
+        assert_eq!(card.bio.unwrap().text, "A band.");
     }
 
     #[test]

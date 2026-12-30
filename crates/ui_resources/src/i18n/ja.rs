@@ -63,6 +63,7 @@ pub static JA: Strings = lang! {
     cover_expand: "カバーを拡大",
     cover_copy: "カバーをコピー",
     cover_save: "カバーを保存…",
+    bio_source: "出典",
     server_username: "ユーザー名",
     server_password: "パスワード",
     server_connect: "接続",

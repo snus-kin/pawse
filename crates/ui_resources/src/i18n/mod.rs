@@ -134,6 +134,7 @@ pub struct Strings {
     pub cover_expand: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,
+    pub bio_source: SharedString,
     pub server_username: SharedString,
     pub server_password: SharedString,
     pub server_connect: SharedString,

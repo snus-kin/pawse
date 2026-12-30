@@ -2,6 +2,7 @@ use cover_search::{Error, get_text};
 use serde::{Deserialize, Serialize};
 use ureq::Agent;
 
+use crate::wikipedia::Bio;
 use crate::{Candidate, TitlePage};
 
 const ROOT: &str = "https://musicbrainz.org/ws/2";
@@ -31,6 +32,12 @@ pub struct ArtistFacts {
     pub members: Vec<Membership>,
     pub member_of: Vec<Membership>,
     pub deezer_ids: Vec<String>,
+    /// The Wikidata item MusicBrainz links, which leads to the Wikipedia page.
+    pub wikidata: Option<String>,
+    /// A text about the artist, from the server the music is on or from Wikipedia.
+    pub bio: Option<Bio>,
+    /// Set once a bio has been looked for, so a row is not asked again for nothing.
+    pub bio_checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +78,11 @@ struct BrowseResponse {
 #[derive(Deserialize)]
 struct ReleaseGroup {
     #[serde(default)]
+    id: String,
+    #[serde(default)]
     title: String,
+    #[serde(default)]
+    relations: Vec<Relation>,
 }
 
 #[derive(Deserialize)]
@@ -238,6 +249,7 @@ pub fn parse_details(body: &str) -> Result<ArtistFacts, Error> {
             deezer_ids.push(id);
         }
     }
+    let wikidata = wikidata_id(&response.relations);
     let name = |area: Option<Named>| area.map(|a| a.name).filter(|n| !n.is_empty());
     Ok(ArtistFacts {
         mbid: response.id,
@@ -256,7 +268,68 @@ pub fn parse_details(body: &str) -> Result<ArtistFacts, Error> {
         members,
         member_of,
         deezer_ids,
+        wikidata,
+        bio: None,
+        bio_checked: false,
     })
+}
+
+fn wikidata_id(relations: &[Relation]) -> Option<String> {
+    relations
+        .iter()
+        .filter(|relation| relation.kind == "wikidata")
+        .filter_map(|relation| relation.url.as_ref())
+        .find_map(|url| {
+            let id = url.resource.rsplit('/').next()?;
+            (id.starts_with('Q') && id[1..].chars().all(|c| c.is_ascii_digit()))
+                .then(|| id.to_string())
+        })
+}
+
+/// The release group of `artist_id` titled `title`, if there is one (first 3 pages).
+pub fn release_group_id(
+    agent: &Agent,
+    artist_id: &str,
+    title: &str,
+) -> Result<Option<String>, Error> {
+    let wanted = cover_search::matching::normalize(title);
+    for page in 0..3 {
+        let body = get_text(
+            agent
+                .get(format!("{ROOT}/release-group"))
+                .query("artist", artist_id)
+                .query("fmt", "json")
+                .query("limit", RELEASE_GROUP_PAGE.to_string())
+                .query("offset", (page * RELEASE_GROUP_PAGE).to_string()),
+        )?;
+        let response: BrowseResponse =
+            serde_json::from_str(&body).map_err(|e| Error::Parse(e.to_string()))?;
+        let total = response.count;
+        if let Some(group) = response
+            .release_groups
+            .iter()
+            .find(|g| cover_search::matching::normalize(&g.title) == wanted)
+        {
+            return Ok(Some(group.id.clone()));
+        }
+        if (page + 1) * RELEASE_GROUP_PAGE >= total {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+/// The Wikidata item of a release group.
+pub fn release_group_wikidata(agent: &Agent, group_id: &str) -> Result<Option<String>, Error> {
+    let body = get_text(
+        agent
+            .get(format!("{ROOT}/release-group/{group_id}"))
+            .query("inc", "url-rels")
+            .query("fmt", "json"),
+    )?;
+    let group: ReleaseGroup =
+        serde_json::from_str(&body).map_err(|e| Error::Parse(e.to_string()))?;
+    Ok(wikidata_id(&group.relations))
 }
 
 fn add_membership(list: &mut Vec<Membership>, name: &str, current: bool) {
@@ -294,6 +367,18 @@ mod tests {
         assert_eq!(found[0].id, "a1");
         assert_eq!(found[0].aliases, vec!["KoЯn", "Korn"]);
         assert!(found[1].aliases.is_empty());
+    }
+
+    #[test]
+    fn the_wikidata_item_is_read_from_the_links() {
+        let body = r#"{"id":"b2d1","type":"Group","relations":[
+            {"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q153718"}},
+            {"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Property:P1"}}]}"#;
+        assert_eq!(
+            parse_details(body).unwrap().wikidata.as_deref(),
+            Some("Q153718")
+        );
+        assert_eq!(parse_details(r#"{"id":"x"}"#).unwrap().wikidata, None);
     }
 
     #[test]

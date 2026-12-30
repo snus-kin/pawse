@@ -63,6 +63,7 @@ pub static VI: Strings = lang! {
     cover_expand: "Phóng to ảnh bìa",
     cover_copy: "Sao chép ảnh bìa",
     cover_save: "Lưu ảnh bìa…",
+    bio_source: "Nguồn",
     server_username: "Tên người dùng",
     server_password: "Mật khẩu",
     server_connect: "Kết nối",

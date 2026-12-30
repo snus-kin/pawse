@@ -93,6 +93,30 @@ impl ServerClient for Subsonic {
         Ok(playlists)
     }
 
+    fn artist_about(&self, name: &str) -> Result<Option<super::ServerAbout>, RemoteError> {
+        match self.0.artist_info(name) {
+            Ok(info) => Ok(info.map(|info| super::ServerAbout {
+                text: info.biography,
+                image: info.image,
+            })),
+            Err(subsonic::Error::Server(message) | subsonic::Error::NotFound(message)) => {
+                log::debug!("subsonic: no artist info for {name}: {message}");
+                Ok(None)
+            }
+            Err(e) => Err(error(e)),
+        }
+    }
+
+    fn album_about(&self, artist: &str, title: &str) -> Result<Option<String>, RemoteError> {
+        match self.0.album_notes(artist, title) {
+            Err(subsonic::Error::Server(message) | subsonic::Error::NotFound(message)) => {
+                log::debug!("subsonic: no album info for {title}: {message}");
+                Ok(None)
+            }
+            other => other.map_err(error),
+        }
+    }
+
     fn lyrics(&self, key: &str) -> Result<Option<lyrics::Lyrics>, RemoteError> {
         match self.0.lyrics(key) {
             Ok(entries) => Ok(main_lyrics(entries)),

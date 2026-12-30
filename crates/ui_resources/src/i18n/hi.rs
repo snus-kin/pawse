@@ -63,6 +63,7 @@ pub static HI: Strings = lang! {
     cover_expand: "कवर बड़ा करें",
     cover_copy: "कवर कॉपी करें",
     cover_save: "कवर सहेजें…",
+    bio_source: "स्रोत",
     server_username: "उपयोगकर्ता नाम",
     server_password: "पासवर्ड",
     server_connect: "कनेक्ट करें",

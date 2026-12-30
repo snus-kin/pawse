@@ -584,3 +584,39 @@ fn an_unreachable_address_falls_back_to_the_backup() {
     assert_eq!(client.ping(), Ok(()));
     assert_eq!(stub.methods(), ["ping", "ping"]);
 }
+
+#[test]
+fn an_artist_is_found_by_exact_name_and_its_biography_is_plain_text() {
+    let stub = Stub::start(|method, _| match method {
+        "search3" => ok(serde_json::json!({"searchResult3": {"artist": [
+            {"id": "1", "name": "Korn Ferry"}, {"id": "2", "name": "KORN"}]}})),
+        "getArtistInfo2" => ok(serde_json::json!({"artistInfo2": {
+            "biography": "Korn are a band.<br/><a href=\"x\">Read more on Last.fm</a>",
+            "largeImageUrl": "https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png"}})),
+        _ => failed(70),
+    });
+    let info = stub.client("pw").artist_info("Korn").unwrap().unwrap();
+    assert_eq!(info.biography.as_deref(), Some("Korn are a band."));
+    assert_eq!(info.image, None);
+    assert_eq!(stub.client("pw").artist_info("Nobody").unwrap(), None);
+}
+
+#[test]
+fn album_notes_need_the_same_title_and_artist() {
+    let stub = Stub::start(|method, _| match method {
+        "search3" => ok(serde_json::json!({"searchResult3": {"album": [
+            {"id": "9", "name": "Mutter", "artist": "Somebody Else"},
+            {"id": "8", "name": "Mutter", "artist": "Rammstein"}]}})),
+        "getAlbumInfo2" => ok(serde_json::json!({"albumInfo": {"notes": "Third album."}})),
+        _ => failed(70),
+    });
+    let notes = stub
+        .client("pw")
+        .album_notes("Rammstein", "Mutter")
+        .unwrap();
+    assert_eq!(notes.as_deref(), Some("Third album."));
+    assert_eq!(
+        stub.client("pw").album_notes("Rammstein", "Sonne").unwrap(),
+        None
+    );
+}

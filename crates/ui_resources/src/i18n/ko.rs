@@ -63,6 +63,7 @@ pub static KO: Strings = lang! {
     cover_expand: "커버 확대",
     cover_copy: "커버 복사",
     cover_save: "커버 저장…",
+    bio_source: "출처",
     server_username: "사용자 이름",
     server_password: "비밀번호",
     server_connect: "연결",

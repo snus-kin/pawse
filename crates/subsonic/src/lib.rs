@@ -190,6 +190,29 @@ struct EntryRef {
     is_video: bool,
 }
 
+/// What a server says about an artist.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistInfo {
+    pub biography: Option<String>,
+    pub image: Option<Vec<u8>>,
+}
+
+#[derive(Deserialize)]
+struct NamedRef {
+    #[serde(deserialize_with = "lenient::id")]
+    id: String,
+    #[serde(default, deserialize_with = "lenient::text")]
+    name: String,
+    #[serde(default, deserialize_with = "lenient::text")]
+    artist: String,
+}
+
+const LASTFM_STAR_PLACEHOLDER: &str = "2a96cbd8b46e442fc41c2b86b821562f";
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
 pub struct Client {
     bases: server_http::Bases,
     username: String,
@@ -296,6 +319,90 @@ impl Client {
         let size = max_size.to_string();
         let body = self.binary("getCoverArt", &[("id", cover_id), ("size", &size)])?;
         server_http::read_capped(body, MAX_COVER_BYTES).map_err(|e| Error::Transient(e.to_string()))
+    }
+
+    /// The biography and picture the server has for the artist of this name, if it knows one.
+    pub fn artist_info(&self, name: &str) -> Result<Option<ArtistInfo>, Error> {
+        let found = self.json(
+            "search3",
+            &[
+                ("query", name),
+                ("artistCount", "10"),
+                ("albumCount", "0"),
+                ("songCount", "0"),
+            ],
+        )?;
+        let artists: Vec<NamedRef> = list_at(&found, &["searchResult3", "artist"])?;
+        let Some(artist) = artists.into_iter().find(|a| same(&a.name, name)) else {
+            return Ok(None);
+        };
+        let reply = match self.json("getArtistInfo2", &[("id", &artist.id)]) {
+            Ok(reply) => reply,
+            Err(Error::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let node = reply.get("artistInfo2");
+        let text = |key: &str| {
+            node.and_then(|n| n.get(key))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        };
+        let biography = text("biography")
+            .map(|html| server_http::plain_text(&html))
+            .filter(|bio| !bio.is_empty());
+        let image_url = ["largeImageUrl", "mediumImageUrl"]
+            .iter()
+            .filter_map(|key| text(key))
+            .find(|url| url.starts_with("http") && !url.contains(LASTFM_STAR_PLACEHOLDER));
+        let image = image_url.and_then(|url| self.fetch_image(&url).ok());
+        Ok((biography.is_some() || image.is_some()).then_some(ArtistInfo { biography, image }))
+    }
+
+    /// The notes the server has for an album of this title by this artist.
+    pub fn album_notes(&self, artist: &str, title: &str) -> Result<Option<String>, Error> {
+        let found = self.json(
+            "search3",
+            &[
+                ("query", title),
+                ("artistCount", "0"),
+                ("albumCount", "20"),
+                ("songCount", "0"),
+            ],
+        )?;
+        let albums: Vec<NamedRef> = list_at(&found, &["searchResult3", "album"])?;
+        let Some(album) = albums
+            .into_iter()
+            .find(|a| same(&a.name, title) && (a.artist.is_empty() || same(&a.artist, artist)))
+        else {
+            return Ok(None);
+        };
+        let reply = match self.json("getAlbumInfo2", &[("id", &album.id)]) {
+            Ok(reply) => reply,
+            Err(Error::NotFound(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        Ok(reply
+            .get("albumInfo")
+            .and_then(|n| n.get("notes"))
+            .and_then(|v| v.as_str())
+            .map(server_http::plain_text)
+            .filter(|notes| !notes.is_empty()))
+    }
+
+    /// A picture the server points at, which may live on another host.
+    fn fetch_image(&self, url: &str) -> Result<Vec<u8>, Error> {
+        let response = self
+            .transport
+            .call(|agent| agent.get(url).call())
+            .map_err(|e| Error::Transient(server_http::redact(&e.to_string())))?;
+        if server_http::classify(response.status().as_u16()) != Status::Success {
+            return Err(Error::NotFound(format!(
+                "image: HTTP {}",
+                response.status()
+            )));
+        }
+        server_http::read_capped(response.into_body(), MAX_COVER_BYTES)
+            .map_err(|e| Error::Transient(e.to_string()))
     }
 
     pub fn fetch_range(

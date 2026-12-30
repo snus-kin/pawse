@@ -63,6 +63,7 @@ pub static NL: Strings = lang! {
     cover_expand: "Hoes vergroten",
     cover_copy: "Hoes kopiëren",
     cover_save: "Hoes opslaan…",
+    bio_source: "Bron",
     server_username: "Gebruikersnaam",
     server_password: "Wachtwoord",
     server_connect: "Verbinden",

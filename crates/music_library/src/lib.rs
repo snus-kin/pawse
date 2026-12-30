@@ -13,12 +13,12 @@ pub use adoption::normalize_tag;
 pub use error::{LibraryError, Result};
 pub use genres::normalize_genres;
 pub use models::{
-    Album, AlbumSearchEntry, AlbumSummary, Artist, ArtistGrouping, ArtistInfoRow, ArtistSummary,
-    ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges, GenreSort, GenreSummary,
-    LocalFolder, NewTrack, PlayStats, PlayTally, Playlist, PlaylistSummary, RecentPlay,
-    RemoteCover, RemoteSong, RemoteSongCover, RemoteSource, RemoteSyncReport, ScanLyrics,
-    ScanTrack, ServerGain, SoundGenres, SourceSummary, StoredLoudness, StoredLyrics, Track,
-    TrackActivity, TrackAnalysis, TrackListing, lyrics_source,
+    Album, AlbumInfoRow, AlbumSearchEntry, AlbumSummary, Artist, ArtistGrouping, ArtistInfoRow,
+    ArtistSummary, ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges, GenreSort,
+    GenreSummary, LocalFolder, NewTrack, PlayStats, PlayTally, Playlist, PlaylistSummary,
+    RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource, RemoteSyncReport,
+    ScanLyrics, ScanTrack, ServerGain, SoundGenres, SourceSummary, StoredLoudness, StoredLyrics,
+    Track, TrackActivity, TrackAnalysis, TrackListing, lyrics_source,
 };
 pub use repository::{LibraryRepository, ScanWrite};
 pub use sqlite::{SqliteLibrary, clean_album_title, compute_sort_name, sha256_hex};
@@ -307,6 +307,38 @@ mod tests {
         let albums = lib.albums().unwrap();
         assert_eq!(albums.len(), 1);
         assert_eq!(albums[0].artist_name, "The Beatles");
+    }
+
+    #[test]
+    fn pending_bios_are_the_rows_with_facts_not_yet_checked() {
+        let (lib, _path) = create_test_db();
+        scan(&lib, vec![scan_track("/m/a.flac", "Song")]);
+        let row = |facts: Option<&str>| ArtistInfoRow {
+            facts: facts.map(Into::into),
+            photo: None,
+            photo_pending: false,
+            fetched_at: 1,
+        };
+        lib.save_artist_info("Artist", &row(Some("{}"))).unwrap();
+        assert_eq!(lib.artists_pending_bio().unwrap().len(), 1);
+        lib.save_artist_info("Artist", &row(Some("{\"bio_checked\":true}")))
+            .unwrap();
+        assert!(lib.artists_pending_bio().unwrap().is_empty());
+        lib.save_artist_info("Artist", &row(None)).unwrap();
+        assert!(lib.artists_pending_bio().unwrap().is_empty());
+    }
+
+    #[test]
+    fn album_info_is_kept_by_artist_and_title() {
+        let (lib, _path) = create_test_db();
+        assert_eq!(lib.album_info("A", "T").unwrap(), None);
+        let row = AlbumInfoRow {
+            bio: Some("{}".into()),
+            fetched_at: 5,
+        };
+        lib.save_album_info("A", "T", &row).unwrap();
+        assert_eq!(lib.album_info("A", "T").unwrap(), Some(row));
+        assert_eq!(lib.album_info("A", "Other").unwrap(), None);
     }
 
     #[test]

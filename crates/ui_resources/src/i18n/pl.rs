@@ -63,6 +63,7 @@ pub static PL: Strings = lang! {
     cover_expand: "Powiększ okładkę",
     cover_copy: "Kopiuj okładkę",
     cover_save: "Zapisz okładkę…",
+    bio_source: "Źródło",
     server_username: "Nazwa użytkownika",
     server_password: "Hasło",
     server_connect: "Połącz",

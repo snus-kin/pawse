@@ -254,6 +254,21 @@ pub fn authenticate(
     }
 }
 
+/// What a server says about an artist.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistInfo {
+    pub overview: Option<String>,
+    pub image: Option<Vec<u8>>,
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+fn text_of<'a>(item: &'a serde_json::Value, key: &str) -> &'a str {
+    item.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
 pub struct Client {
     bases: server_http::Bases,
     user_id: String,
@@ -418,6 +433,65 @@ impl Client {
         )?;
         server_http::read_capped(response.into_body(), MAX_COVER_BYTES)
             .map_err(|e| Error::Transient(e.to_string()))
+    }
+
+    /// The overview and picture the server has for the artist of this name, if it knows one.
+    pub fn artist_info(&self, name: &str) -> Result<Option<ArtistInfo>, Error> {
+        let reply = self.json(
+            "/Artists",
+            &[
+                ("searchTerm", name),
+                ("userId", &self.user_id),
+                ("Fields", "Overview"),
+                ("Limit", "10"),
+            ],
+        )?;
+        let Some(artist) = reply
+            .get("Items")
+            .and_then(|items| items.as_array())
+            .and_then(|items| items.iter().find(|a| same(text_of(a, "Name"), name)))
+        else {
+            return Ok(None);
+        };
+        let overview = Some(server_http::plain_text(text_of(artist, "Overview")))
+            .filter(|text| !text.is_empty());
+        let has_picture = artist.pointer("/ImageTags/Primary").is_some();
+        let image = has_picture
+            .then(|| self.cover_art(text_of(artist, "Id"), 600).ok())
+            .flatten();
+        Ok((overview.is_some() || image.is_some()).then_some(ArtistInfo { overview, image }))
+    }
+
+    /// The overview the server has for an album of this title by this artist.
+    pub fn album_overview(&self, artist: &str, title: &str) -> Result<Option<String>, Error> {
+        let reply = self.json(
+            "/Items",
+            &[
+                ("userId", &self.user_id),
+                ("IncludeItemTypes", "MusicAlbum"),
+                ("Recursive", "true"),
+                ("searchTerm", title),
+                ("Fields", "Overview"),
+                ("Limit", "20"),
+            ],
+        )?;
+        let by_artist = |album: &serde_json::Value| {
+            same(text_of(album, "AlbumArtist"), artist)
+                || album
+                    .get("AlbumArtists")
+                    .and_then(|a| a.as_array())
+                    .is_some_and(|list| list.iter().any(|a| same(text_of(a, "Name"), artist)))
+        };
+        Ok(reply
+            .get("Items")
+            .and_then(|items| items.as_array())
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|a| same(text_of(a, "Name"), title) && by_artist(a))
+            })
+            .map(|album| server_http::plain_text(text_of(album, "Overview")))
+            .filter(|text| !text.is_empty()))
     }
 
     pub fn lyrics(&self, item_id: &str) -> Result<Option<Lyrics>, Error> {

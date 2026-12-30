@@ -1216,6 +1216,24 @@ keeps the Artists tab's bounded photo stores.
   cannot mark it missing. Privacy off clears both and bumps `generation`; a running
   load stops at the first mismatch.
 
+### Bios and album texts (`about.rs`)
+
+- `Sources::gather` snapshots the enabled, reachable Subsonic and Jellyfin servers and the UI
+  language; `artist` / `album` ask them (blocking, off the UI thread): Subsonic
+  `search3` + `getArtistInfo2` / `getAlbumInfo2`, Jellyfin `/Artists` / `/Items` with
+  `Overview`. Exact names only. A server's text and picture win over Wikipedia and Deezer.
+- Artists: `enrich` runs after `find` and in `Step::Bio` (rows with facts and no
+  `bio_checked`, so rows saved before bios existed get one). It fills `ArtistFacts::bio`
+  (server, else Wikipedia via the MusicBrainz Wikidata link) and sets `bio_checked`; a row
+  where MusicBrainz knows nobody still gets a server bio and picture.
+- Albums: looked up when the album page opens (`AlbumInfo::load_about`), not in the
+  background: servers first, else MusicBrainz release group → Wikidata → Wikipedia, which
+  needs the artist's MBID from `artist_info`. Saved in `album_info` (made on demand, keyed
+  by artist and title); "not found" is asked again after 7 days.
+- Both show three lines in the header; a click opens the whole text with its source
+  (`open_bio`). Wikipedia text is attributed and linked. The `artist_info_from_internet`
+  switch turns all of it off.
+
 ## Saving albums to the cache (`cache_fill.rs`)
 
 - `plan` lists the remote files not yet cached (`missing_files`; a cue image once) with

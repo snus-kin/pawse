@@ -63,6 +63,7 @@ pub static TR: Strings = lang! {
     cover_expand: "Kapağı büyüt",
     cover_copy: "Kapağı kopyala",
     cover_save: "Kapağı kaydet…",
+    bio_source: "Kaynak",
     server_username: "Kullanıcı adı",
     server_password: "Parola",
     server_connect: "Bağlan",

@@ -63,6 +63,7 @@ pub static FR: Strings = lang! {
     cover_expand: "Agrandir la pochette",
     cover_copy: "Copier la pochette",
     cover_save: "Enregistrer la pochette…",
+    bio_source: "Source",
     server_username: "Nom d'utilisateur",
     server_password: "Mot de passe",
     server_connect: "Connecter",

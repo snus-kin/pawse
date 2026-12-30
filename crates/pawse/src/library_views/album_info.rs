@@ -25,6 +25,7 @@ use crate::track_list::{
 const COVER_SIZE: f32 = 150.;
 const TEXT_MIN_WIDTH: f32 = 180.;
 const TITLE_LINES: usize = 3;
+const ABOUT_LINES: usize = 4;
 
 pub struct HeightChanged;
 
@@ -46,6 +47,7 @@ pub struct AlbumInfo {
     tracks: std::rc::Rc<Vec<music_library::Track>>,
     export_meta: std::rc::Rc<crate::album_export::AlbumMeta>,
     fills_seen: u64,
+    about: Option<artist_info::Bio>,
     size: Size<Pixels>,
     title_truncated: bool,
     _fill_subscription: gpui::Subscription,
@@ -54,7 +56,74 @@ pub struct AlbumInfo {
     _settings_observer: gpui::Subscription,
 }
 
+/// A text looked for and not found is looked for again after this long.
+const ABOUT_RETRY_SECS: i64 = 7 * 24 * 3600;
+
 impl AlbumInfo {
+    /// What the library kept about the album; if nothing, ask the servers and Wikipedia once.
+    fn load_about(&mut self, cx: &mut Context<Self>) {
+        if self.album_id == music_library::NO_METADATA_ALBUM_ID {
+            return;
+        }
+        let library = cx.global::<Services>().library.clone();
+        let (artist, title) = (self.artist_name.to_string(), self.title.to_string());
+        let stored = library.album_info(&artist, &title);
+        self.about = stored
+            .as_ref()
+            .and_then(|row| row.bio.as_deref())
+            .and_then(|json| serde_json::from_str(json).ok());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let due =
+            stored.is_none_or(|row| row.bio.is_none() && now - row.fetched_at > ABOUT_RETRY_SECS);
+        if !due || !cx.global::<SettingsStore>().artist_info_from_internet() {
+            return;
+        }
+        let sources = crate::about::Sources::gather(cx);
+        let mbid = library
+            .artist_info(&artist)
+            .and_then(|row| row.facts)
+            .and_then(|json| serde_json::from_str::<artist_info::ArtistFacts>(&json).ok())
+            .map(|facts| facts.mbid)
+            .filter(|mbid| !mbid.is_empty());
+        cx.spawn(async move |this, cx| {
+            let (key_artist, key_title) = (artist.clone(), title.clone());
+            let found = net_runtime::unblock(move || {
+                if let Some(bio) = sources.album(&artist, &title) {
+                    return Ok(Some(bio));
+                }
+                match mbid {
+                    Some(mbid) => {
+                        artist_info::Lookup::new().album_bio(&mbid, &title, &sources.lang)
+                    }
+                    None => Ok(None),
+                }
+            })
+            .await;
+            let bio = match found {
+                Ok(bio) => bio,
+                Err(e) => {
+                    log::debug!("album info: {key_title}: {e}");
+                    return;
+                }
+            };
+            library.save_album_info(
+                &key_artist,
+                &key_title,
+                &music_library::AlbumInfoRow {
+                    bio: bio.as_ref().and_then(|bio| serde_json::to_string(bio).ok()),
+                    fetched_at: now,
+                },
+            );
+            let _ = this.update(cx, |this, cx| {
+                this.about = bio;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn new(album: &music_library::AlbumSummary, cx: &mut Context<Self>) -> Self {
         let (cache, library, fill) = {
             let services = cx.global::<Services>();
@@ -76,6 +145,7 @@ impl AlbumInfo {
                 }
                 crate::library_service::LibraryEvent::SoundGenresChanged if this.sound_shown => {
                     this.reload_heard(cx);
+                    this.load_about(cx);
                 }
                 _ => {}
             },
@@ -133,6 +203,7 @@ impl AlbumInfo {
             tracks: std::rc::Rc::new(tracks),
             export_meta: std::rc::Rc::new(export_meta),
             fills_seen,
+            about: None,
             size: Size::default(),
             title_truncated: false,
             _fill_subscription: fill_subscription,
@@ -253,6 +324,7 @@ impl Render for AlbumInfo {
         } else {
             self.title.clone()
         };
+        let about_title = title.clone();
         let title_text = StyledText::new(title.clone());
         let probe = {
             let entity = cx.entity();
@@ -346,6 +418,21 @@ impl Render for AlbumInfo {
                     .text_color(muted_fg)
                     .child(self.genres_inline.clone())
                     .into_any_element()
+            })
+            .when_some(self.about.clone(), |column, bio| {
+                let text = bio.text.clone();
+                column.child(
+                    div()
+                        .id(("album_about", album_id as u64))
+                        .text_sm()
+                        .text_color(muted_fg)
+                        .cursor_pointer()
+                        .line_clamp(ABOUT_LINES)
+                        .on_click(move |_, window, cx| {
+                            crate::about::open_bio(about_title.clone(), bio.clone(), window, cx)
+                        })
+                        .child(text),
+                )
             })
             .when(!self.heard_inline.is_empty(), |row| {
                 row.child(

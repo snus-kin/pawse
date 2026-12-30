@@ -63,6 +63,7 @@ pub static UK: Strings = lang! {
     cover_expand: "Збільшити обкладинку",
     cover_copy: "Копіювати обкладинку",
     cover_save: "Зберегти обкладинку…",
+    bio_source: "Джерело",
     server_username: "Ім’я користувача",
     server_password: "Пароль",
     server_connect: "Під’єднати",

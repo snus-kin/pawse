@@ -63,6 +63,7 @@ pub static IT: Strings = lang! {
     cover_expand: "Ingrandisci copertina",
     cover_copy: "Copia copertina",
     cover_save: "Salva copertina…",
+    bio_source: "Fonte",
     server_username: "Nome utente",
     server_password: "Password",
     server_connect: "Connetti",

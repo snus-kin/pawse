@@ -243,6 +243,13 @@ mod date_tests {
     }
 }
 
+/// What a server says about an artist: a text and a picture, either may be missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerAbout {
+    pub text: Option<String>,
+    pub image: Option<Vec<u8>>,
+}
+
 pub trait ServerClient: Send + Sync {
     fn ping(&self) -> Result<(), RemoteError>;
     fn songs(&self) -> Result<Vec<RemoteSong>, RemoteError>;
@@ -270,6 +277,14 @@ pub trait ServerClient: Send + Sync {
         Err(unsupported())
     }
     fn lyrics(&self, _key: &str) -> Result<Option<lyrics::Lyrics>, RemoteError> {
+        Ok(None)
+    }
+    /// The text and picture the server holds for an artist of this name.
+    fn artist_about(&self, _name: &str) -> Result<Option<ServerAbout>, RemoteError> {
+        Ok(None)
+    }
+    /// The text the server holds for an album.
+    fn album_about(&self, _artist: &str, _title: &str) -> Result<Option<String>, RemoteError> {
         Ok(None)
     }
     fn forget(&self) {}

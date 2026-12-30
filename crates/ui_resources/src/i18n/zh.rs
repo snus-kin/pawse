@@ -63,6 +63,7 @@ pub static ZH: Strings = lang! {
     cover_expand: "放大封面",
     cover_copy: "复制封面",
     cover_save: "保存封面…",
+    bio_source: "来源",
     server_username: "用户名",
     server_password: "密码",
     server_connect: "连接",

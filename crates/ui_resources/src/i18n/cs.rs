@@ -63,6 +63,7 @@ pub static CS: Strings = lang! {
     cover_expand: "Zvětšit obal",
     cover_copy: "Kopírovat obal",
     cover_save: "Uložit obal…",
+    bio_source: "Zdroj",
     server_username: "Uživatelské jméno",
     server_password: "Heslo",
     server_connect: "Připojit",

@@ -63,6 +63,7 @@ pub static ES: Strings = lang! {
     cover_expand: "Ampliar carátula",
     cover_copy: "Copiar carátula",
     cover_save: "Guardar carátula…",
+    bio_source: "Fuente",
     server_username: "Usuario",
     server_password: "Contraseña",
     server_connect: "Conectar",

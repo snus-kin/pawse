@@ -13,10 +13,10 @@ use crate::album_artists::{AlbumTrackArtists, derive_album_artists};
 use crate::error::{LibraryError, Result};
 use crate::migrations::MIGRATIONS;
 use crate::models::{
-    AlbumSearchEntry, AlbumSummary, ArtistGrouping, ArtistInfoRow, ArtistSummary, ArtistTitles,
-    CoverArt, DeliveryOutcome, FilePlaylist, FilePlaylistChanges, GenreSort, GenreSummary,
-    LocalFolder, NewLove, NewPlay, NewTrack, PendingLove, PendingPlay, PlayStats, PlayTally,
-    PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
+    AlbumInfoRow, AlbumSearchEntry, AlbumSummary, ArtistGrouping, ArtistInfoRow, ArtistSummary,
+    ArtistTitles, CoverArt, DeliveryOutcome, FilePlaylist, FilePlaylistChanges, GenreSort,
+    GenreSummary, LocalFolder, NewLove, NewPlay, NewTrack, PendingLove, PendingPlay, PlayStats,
+    PlayTally, PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
     RemoteSyncReport, ScanTrack, ServerGain, SoundGenres, SourceSummary, StoredLoudness,
     StoredLyrics, Track, TrackAnalysis, TrackListing,
 };
@@ -1071,6 +1071,16 @@ fn upsert_remote_track(conn: &Connection, binding_id: i64, song: &RemoteSong) ->
         rusqlite::params![song.cover_key, binding_id, song.gain_db.map(f64::from)],
     )?;
     Ok(changed)
+}
+
+/// Texts about albums, keyed by what the user sees. Made on demand like `flattened_covers`.
+fn ensure_album_info(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS album_info ( \
+             artist TEXT NOT NULL, title TEXT NOT NULL, bio TEXT, fetched_at INTEGER NOT NULL, \
+             PRIMARY KEY (artist, title));",
+    )?;
+    Ok(())
 }
 
 /// Which stored covers were flattened onto white. Older ones are rebuilt in
@@ -2288,6 +2298,59 @@ impl LibraryRepository for SqliteLibrary {
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(LibraryError::Database)
+    }
+
+    fn artists_pending_bio(&self) -> Result<Vec<(i64, String, ArtistInfoRow)>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT a.id, i.name, i.facts, i.photo, i.photo_pending, i.fetched_at \
+             FROM artist_info i JOIN artists a ON a.name = i.name \
+             WHERE i.facts IS NOT NULL \
+               AND COALESCE(json_extract(i.facts, '$.bio_checked'), 0) = 0 \
+             ORDER BY i.name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                ArtistInfoRow {
+                    facts: row.get(2)?,
+                    photo: row.get(3)?,
+                    photo_pending: row.get(4)?,
+                    fetched_at: row.get(5)?,
+                },
+            ))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(LibraryError::Database)
+    }
+
+    fn album_info(&self, artist: &str, title: &str) -> Result<Option<AlbumInfoRow>> {
+        let conn = self.conn.lock().unwrap();
+        ensure_album_info(&conn)?;
+        conn.query_row(
+            "SELECT bio, fetched_at FROM album_info WHERE artist = ?1 AND title = ?2",
+            [artist, title],
+            |row| {
+                Ok(AlbumInfoRow {
+                    bio: row.get(0)?,
+                    fetched_at: row.get(1)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(LibraryError::Database)
+    }
+
+    fn save_album_info(&self, artist: &str, title: &str, row: &AlbumInfoRow) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        ensure_album_info(&conn)?;
+        conn.execute(
+            "INSERT OR REPLACE INTO album_info (artist, title, bio, fetched_at) \
+             VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![artist, title, row.bio, row.fetched_at],
+        )?;
+        Ok(())
     }
 
     fn artist_titles(&self, artist_id: i64) -> Result<ArtistTitles> {

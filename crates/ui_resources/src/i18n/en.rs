@@ -63,6 +63,7 @@ pub static EN: Strings = lang! {
     cover_expand: "Expand cover",
     cover_copy: "Copy cover",
     cover_save: "Save cover…",
+    bio_source: "Source",
     server_username: "Username",
     server_password: "Password",
     server_connect: "Connect",

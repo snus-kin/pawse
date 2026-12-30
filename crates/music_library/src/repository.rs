@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::error::Result;
 use crate::models::{
-    AlbumSearchEntry, AlbumSummary, ArtistGrouping, ArtistInfoRow, ArtistSummary, ArtistTitles,
-    CoverArt, DeliveryOutcome, FilePlaylist, FilePlaylistChanges, GenreSort, GenreSummary,
-    LocalFolder, NewLove, NewPlay, NewTrack, PendingLove, PendingPlay, PlayStats, PlayTally,
-    PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
+    AlbumInfoRow, AlbumSearchEntry, AlbumSummary, ArtistGrouping, ArtistInfoRow, ArtistSummary,
+    ArtistTitles, CoverArt, DeliveryOutcome, FilePlaylist, FilePlaylistChanges, GenreSort,
+    GenreSummary, LocalFolder, NewLove, NewPlay, NewTrack, PendingLove, PendingPlay, PlayStats,
+    PlayTally, PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
     RemoteSyncReport, ScanTrack, ServerGain, SoundGenres, SourceSummary, StoredLoudness,
     StoredLyrics, Track, TrackActivity, TrackAnalysis, TrackListing,
 };
@@ -69,6 +69,10 @@ pub trait LibraryRepository: Send + Sync {
     fn known_album_artists_map(&self, album_ids: &[i64]) -> Result<HashMap<i64, Vec<String>>>;
     fn artists_without_info(&self) -> Result<Vec<(i64, String)>>;
     fn artists_pending_photo(&self) -> Result<Vec<(i64, String, ArtistInfoRow)>>;
+    /// Artists with facts whose bio was never looked for.
+    fn artists_pending_bio(&self) -> Result<Vec<(i64, String, ArtistInfoRow)>>;
+    fn album_info(&self, artist: &str, title: &str) -> Result<Option<AlbumInfoRow>>;
+    fn save_album_info(&self, artist: &str, title: &str, row: &AlbumInfoRow) -> Result<()>;
     fn artist_titles(&self, artist_id: i64) -> Result<ArtistTitles>;
     fn artist_info(&self, name: &str) -> Result<Option<ArtistInfoRow>>;
     fn save_artist_info(&self, name: &str, row: &ArtistInfoRow) -> Result<()>;

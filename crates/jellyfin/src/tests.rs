@@ -465,3 +465,28 @@ fn play_dates_are_written_in_iso_form() {
     assert_eq!(super::iso_date(1_709_296_205), "2024-03-01T12:30:05Z");
     assert_eq!(super::iso_date(1_709_251_199), "2024-02-29T23:59:59Z");
 }
+
+#[test]
+fn an_artist_and_an_album_are_matched_by_name() {
+    let stub = Stub::start(|request| match request.path.as_str() {
+        "/Artists" => json(serde_json::json!({"Items": [
+            {"Id": "a1", "Name": "Korn Ferry", "Overview": "No."},
+            {"Id": "a2", "Name": "korn", "Overview": "A <b>band</b>.", "ImageTags": {}}]})),
+        "/Items" => json(serde_json::json!({"Items": [
+            {"Name": "Mutter", "AlbumArtist": "Other", "Overview": "No."},
+            {"Name": "Mutter", "AlbumArtist": "Rammstein", "Overview": "Third album."}]})),
+        _ => (404, "text/plain", Vec::new()),
+    });
+    let client = stub.client();
+    let info = client.artist_info("Korn").unwrap().unwrap();
+    assert_eq!(info.overview.as_deref(), Some("A band."));
+    assert_eq!(info.image, None);
+    assert_eq!(client.artist_info("Nobody").unwrap(), None);
+    assert_eq!(
+        client
+            .album_overview("Rammstein", "Mutter")
+            .unwrap()
+            .as_deref(),
+        Some("Third album.")
+    );
+}

@@ -1243,6 +1243,20 @@ impl LibraryService {
         self.repo.artists_pending_photo().unwrap_or_default()
     }
 
+    pub fn artists_pending_bio(&self) -> Vec<(i64, String, music_library::ArtistInfoRow)> {
+        self.repo.artists_pending_bio().unwrap_or_default()
+    }
+
+    pub fn album_info(&self, artist: &str, title: &str) -> Option<music_library::AlbumInfoRow> {
+        self.repo.album_info(artist, title).ok().flatten()
+    }
+
+    pub fn save_album_info(&self, artist: &str, title: &str, row: &music_library::AlbumInfoRow) {
+        if let Err(e) = self.repo.save_album_info(artist, title, row) {
+            log::warn!("album info: saving {title} failed: {e}");
+        }
+    }
+
     pub fn artist_titles(&self, artist_id: i64) -> music_library::ArtistTitles {
         self.repo.artist_titles(artist_id).unwrap_or_default()
     }

@@ -116,6 +116,14 @@ pub struct ArtistInfoRow {
     pub fetched_at: i64,
 }
 
+/// What is known about an album beyond its tags: a text about it, as JSON the caller owns.
+/// `bio` is `None` when it was looked for and not found, which is worth keeping for a while.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AlbumInfoRow {
+    pub bio: Option<String>,
+    pub fetched_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ArtistTitles {
     pub albums: Vec<String>,

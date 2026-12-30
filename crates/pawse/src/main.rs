@@ -10,6 +10,7 @@ use crate::{
     services::{Services, run_engine_events_bus},
 };
 
+pub mod about;
 pub mod album_export;
 pub mod app_menu;
 pub mod artist_card;

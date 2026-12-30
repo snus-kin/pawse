@@ -63,6 +63,7 @@ pub static ID: Strings = lang! {
     cover_expand: "Perbesar sampul",
     cover_copy: "Salin sampul",
     cover_save: "Simpan sampul…",
+    bio_source: "Sumber",
     server_username: "Nama pengguna",
     server_password: "Kata sandi",
     server_connect: "Hubungkan",

@@ -100,6 +100,21 @@ impl ServerClient for Jellyfin {
         Ok(playlists)
     }
 
+    fn artist_about(&self, name: &str) -> Result<Option<super::ServerAbout>, RemoteError> {
+        Ok(self
+            .0
+            .artist_info(name)
+            .map_err(error)?
+            .map(|info| super::ServerAbout {
+                text: info.overview,
+                image: info.image,
+            }))
+    }
+
+    fn album_about(&self, artist: &str, title: &str) -> Result<Option<String>, RemoteError> {
+        self.0.album_overview(artist, title).map_err(error)
+    }
+
     fn lyrics(&self, key: &str) -> Result<Option<lyrics::Lyrics>, RemoteError> {
         Ok(self
             .0
