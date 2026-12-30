@@ -116,16 +116,18 @@ pub fn split_credit(name: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
     let mut parts = Vec::new();
     let (mut start, mut i) = (0, 0);
-    while i < lower.len() {
-        let rest = &lower[i..];
+    let bytes = lower.as_bytes();
+    while i < bytes.len() {
+        // byte-wise: separators start with ASCII, so a hit is always a char boundary
+        let rest = &bytes[i..];
         let hit = SPLITTERS
             .iter()
-            .find(|sep| rest.starts_with(**sep))
+            .find(|sep| rest.starts_with(sep.as_bytes()))
             .map(|sep| sep.len())
             .or_else(|| {
-                let comma = rest.starts_with(", ") || rest.starts_with("; ");
+                let comma = rest.starts_with(b", ") || rest.starts_with(b"; ");
                 // "Tyler, The Creator" is one name
-                (comma && !rest[2..].starts_with("the ")).then_some(2)
+                (comma && !rest[2..].starts_with(b"the ")).then_some(2)
             });
         match hit {
             Some(len) => {
@@ -368,6 +370,8 @@ mod tests {
             ("Tyler, The Creator", vec!["Tyler, The Creator"]),
             ("Artist (UK)", vec!["Artist (UK)"]),
             ("Andy", vec!["Andy"]),
+            ("Björk & Sigur Rós", vec!["Björk", "Sigur Rós"]),
+            ("東京事変, 椎名林檎", vec!["東京事変", "椎名林檎"]),
         ] {
             assert_eq!(split_credit(credit), want, "{credit}");
         }
