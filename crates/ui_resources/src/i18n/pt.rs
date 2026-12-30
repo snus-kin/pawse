@@ -68,6 +68,7 @@ pub static PT: Strings = lang! {
     release_compilations: "Coletâneas",
     release_other: "Outros",
     release_appears_on: "Aparece em",
+    with_artists_t: "com {}",
     cover_copy: "Copiar capa",
     cover_save: "Salvar capa…",
     bio_source: "Fonte",

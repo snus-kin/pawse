@@ -2109,11 +2109,27 @@ impl LibraryRepository for SqliteLibrary {
                 cover_art_id: row.get(3)?,
                 artist_name: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
                 artist_id: row.get::<_, Option<i64>>(5)?,
+                artists: Vec::new(),
             })
         })?;
         let mut albums = rows
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(LibraryError::Database)?;
+        let mut by_album: HashMap<i64, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = conn.prepare_cached(
+                "SELECT aa.album_id, art.name FROM album_artists aa \
+                 JOIN artists art ON art.id = aa.artist_id ORDER BY aa.album_id, aa.position",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            for row in rows {
+                let (album, name): (i64, String) = row?;
+                by_album.entry(album).or_default().push(name);
+            }
+        }
+        for album in &mut albums {
+            album.artists = by_album.remove(&album.id).unwrap_or_default();
+        }
         let has_orphans: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM tracks WHERE album_id IS NULL)",
             [],
@@ -2127,6 +2143,7 @@ impl LibraryRepository for SqliteLibrary {
                 cover_art_id: None,
                 artist_name: String::new(),
                 artist_id: None,
+                artists: Vec::new(),
             });
         }
         Ok(albums)

@@ -68,6 +68,7 @@ pub static ID: Strings = lang! {
     release_compilations: "Kompilasi",
     release_other: "Lainnya",
     release_appears_on: "Muncul di",
+    with_artists_t: "bersama {}",
     cover_copy: "Salin sampul",
     cover_save: "Simpan sampul…",
     bio_source: "Sumber",

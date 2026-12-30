@@ -7055,6 +7055,39 @@ mod tests {
     }
 
     #[test]
+    fn a_joint_release_is_credited_in_full_and_tight_separators_fold() {
+        let (lib, _path) = create_test_db();
+        let track = |path: &str, title: &str, artist: &str, album: &str| {
+            let mut t = scan_track(path, title);
+            t.artist_names = vec![artist.into()];
+            t.album_artist_names = Vec::new();
+            t.album_title = Some(album.into());
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track("/m/solo.flac", "Solo", "Yan Jun", "Alone"),
+                track("/m/a.flac", "A", "Yan Jun/Taku Unami", "Duo"),
+                track("/m/b.flac", "B", "Zhu Wenbo/Yan Jun", "Other Duo"),
+            ],
+        );
+        lib.resolve_album_artists().unwrap();
+        let names: Vec<String> = lib
+            .artists(ArtistGrouping::TrackArtist)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names.len(), 3, "{names:?}");
+        let albums = lib.albums().unwrap();
+        let credit = |title: &str| albums.iter().find(|a| a.title == title).unwrap().credit();
+        assert_eq!(credit("Alone"), "Yan Jun");
+        assert_eq!(credit("Duo"), "Yan Jun & Taku Unami");
+        assert_eq!(credit("Other Duo"), "Zhu Wenbo & Yan Jun");
+    }
+
+    #[test]
     fn various_spellings_share_one_artist_named_various_artists() {
         let (lib, _path) = create_test_db();
         let on = |path: &str, title: &str, album_artist: &str| {

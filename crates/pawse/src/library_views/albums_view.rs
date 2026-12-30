@@ -76,7 +76,7 @@ impl AlbumRowData {
             } else {
                 (
                     album.title.clone().into(),
-                    album.artist_name.clone().into(),
+                    album.credit().into(),
                     album
                         .year
                         .filter(|y| *y > 0)

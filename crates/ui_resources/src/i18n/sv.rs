@@ -68,6 +68,7 @@ pub static SV: Strings = lang! {
     release_compilations: "Samlingar",
     release_other: "Övrigt",
     release_appears_on: "Medverkar på",
+    with_artists_t: "med {}",
     cover_copy: "Kopiera omslaget",
     cover_save: "Spara omslaget…",
     bio_source: "Källa",

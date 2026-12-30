@@ -68,6 +68,7 @@ pub static VI: Strings = lang! {
     release_compilations: "Tuyển tập",
     release_other: "Khác",
     release_appears_on: "Góp mặt trong",
+    with_artists_t: "cùng {}",
     cover_copy: "Sao chép ảnh bìa",
     cover_save: "Lưu ảnh bìa…",
     bio_source: "Nguồn",

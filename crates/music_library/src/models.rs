@@ -79,6 +79,19 @@ pub struct AlbumSummary {
     pub cover_art_id: Option<i64>,
     pub artist_name: String,
     pub artist_id: Option<i64>,
+    /// Every album artist in order; `artist_name` is the first.
+    pub artists: Vec<String>,
+}
+
+impl AlbumSummary {
+    /// How the release is credited when shown: "X & Y" for a joint release.
+    pub fn credit(&self) -> String {
+        if self.artists.len() > 1 {
+            crate::album_artists::join_credit(&self.artists)
+        } else {
+            self.artist_name.clone()
+        }
+    }
 }
 
 /// What the library knows about one track's history.

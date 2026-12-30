@@ -125,6 +125,7 @@ mod tests {
             cover_art_id: cover,
             artist_name: artist.to_string(),
             artist_id: None,
+            artists: Vec::new(),
         }
     }
 

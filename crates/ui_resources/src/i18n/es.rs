@@ -68,6 +68,7 @@ pub static ES: Strings = lang! {
     release_compilations: "Recopilatorios",
     release_other: "Otros",
     release_appears_on: "Aparece en",
+    with_artists_t: "con {}",
     cover_copy: "Copiar carátula",
     cover_save: "Guardar carátula…",
     bio_source: "Fuente",

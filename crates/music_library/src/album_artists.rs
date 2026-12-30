@@ -114,6 +114,8 @@ pub fn split_credit(name: &str) -> Vec<String> {
         text.push(if guest { ' ' } else { c });
     }
     let lower = text.to_ascii_lowercase();
+    // "AC/DC" stays whole: a bare slash splits only between names of some length.
+    let tight_slash = lower.split('/').all(|p| p.trim().chars().count() >= 3);
     let mut parts = Vec::new();
     let (mut start, mut i) = (0, 0);
     let bytes = lower.as_bytes();
@@ -127,7 +129,12 @@ pub fn split_credit(name: &str) -> Vec<String> {
             .or_else(|| {
                 let comma = rest.starts_with(b", ") || rest.starts_with(b"; ");
                 // "Tyler, The Creator" is one name
-                (comma && !rest[2..].starts_with(b"the ")).then_some(2)
+                if comma {
+                    return (!rest[2..].starts_with(b"the ")).then_some(2);
+                }
+                // "Yan Jun/Taku Unami", "Ariel Pink;Dam-Funk": tight separators.
+                // Safe because a name only splits when a part is already a solo artist.
+                (rest[0] == b';' || (rest[0] == b'/' && tight_slash)).then_some(1)
             });
         match hit {
             Some(len) => {
@@ -147,6 +154,15 @@ pub fn split_credit(name: &str) -> Vec<String> {
         })
         .filter(|p| !p.is_empty())
         .collect()
+}
+
+/// The artists of one release as a single credit: "X", "X & Y", "X, Y & Z".
+pub fn join_credit(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [init @ .., last] => format!("{} & {last}", init.join(", ")),
+    }
 }
 
 pub(crate) fn is_credit_of(primary: &str, other: &str) -> bool {
@@ -367,6 +383,8 @@ mod tests {
             ("X x Y", vec!["X", "Y"]),
             ("X vs. Y", vec!["X", "Y"]),
             ("AC/DC", vec!["AC/DC"]),
+            ("Yan Jun/Taku Unami", vec!["Yan Jun", "Taku Unami"]),
+            ("Ariel Pink;Dam-Funk", vec!["Ariel Pink", "Dam-Funk"]),
             ("Tyler, The Creator", vec!["Tyler, The Creator"]),
             ("Artist (UK)", vec!["Artist (UK)"]),
             ("Andy", vec!["Andy"]),

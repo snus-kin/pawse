@@ -68,6 +68,7 @@ pub static RU: Strings = lang! {
     release_compilations: "Сборники",
     release_other: "Прочее",
     release_appears_on: "Участие в",
+    with_artists_t: "с {}",
     cover_copy: "Копировать обложку",
     cover_save: "Сохранить обложку…",
     bio_source: "Источник",

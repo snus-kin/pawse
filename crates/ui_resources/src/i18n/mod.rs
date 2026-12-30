@@ -139,6 +139,8 @@ pub struct Strings {
     pub release_compilations: SharedString,
     pub release_other: SharedString,
     pub release_appears_on: SharedString,
+    /// "with Y": the other artists of a joint release, on an artist's page.
+    pub with_artists_t: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,
     pub bio_source: SharedString,
@@ -719,6 +721,10 @@ impl Strings {
         } else {
             fill(&self.size_mb_t, &[&format!("{}", mb.round() as u64)])
         }
+    }
+
+    pub fn with_artists(&self, names: &str) -> String {
+        fill(&self.with_artists_t, &[names])
     }
 
     pub fn unavailable_count(&self, count: usize) -> String {

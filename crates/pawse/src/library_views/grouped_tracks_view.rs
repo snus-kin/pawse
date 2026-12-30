@@ -76,6 +76,8 @@ struct AlbumGroup {
     album_id: Option<i64>,
     album_title: SharedString,
     artist: Option<(i64, SharedString)>,
+    /// Artist page: the other artists of a joint release, as "with Y".
+    with: Option<SharedString>,
     year_label: Option<SharedString>,
     cover: Option<Arc<Image>>,
     has_credits: bool,
@@ -93,6 +95,8 @@ struct AlbumMenu {
 struct AlbumMeta {
     title: SharedString,
     artist: Option<(i64, SharedString)>,
+    /// Every album artist, for the "with" line on an artist's page.
+    artists: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -272,6 +276,7 @@ impl GroupedTracksView {
                 &albums,
                 &credits,
                 scope.is_genre(),
+                &title,
                 &services.library,
                 &mut cache,
             )
@@ -693,6 +698,7 @@ impl GroupedTracksView {
                 &self.albums,
                 &self.credits,
                 with_artist,
+                &self.title,
                 &library,
                 &mut cover_cache,
             )
@@ -711,6 +717,7 @@ impl GroupedTracksView {
                 &self.albums,
                 &self.credits,
                 with_artist,
+                &self.title,
                 &library,
                 &mut cover_cache,
             )
@@ -874,10 +881,11 @@ fn album_meta(library: &LibraryService) -> HashMap<i64, AlbumMeta> {
         .map(|album| {
             let artist = album
                 .artist_id
-                .map(|id| (id, SharedString::from(album.artist_name)));
+                .map(|id| (id, SharedString::from(album.credit())));
             let meta = AlbumMeta {
                 title: album.title.into(),
                 artist,
+                artists: album.artists,
             };
             (album.id, meta)
         })
@@ -917,12 +925,23 @@ fn build_haystacks(
         .collect()
 }
 
+/// "with Y": the album's artists other than the one whose page this is.
+fn with_line(artists: &[String], page: &str) -> Option<SharedString> {
+    let others: Vec<&str> = artists
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !name.eq_ignore_ascii_case(page))
+        .collect();
+    (artists.len() > 1 && !others.is_empty()).then(|| tr().with_artists(&others.join(", ")).into())
+}
+
 fn group_runs(
     tracks: &[Rc<music_library::Track>],
     indices: impl IntoIterator<Item = usize>,
     albums: &HashMap<i64, AlbumMeta>,
     credits: &HashMap<i64, SharedString>,
     with_artist: bool,
+    page: &str,
     library: &LibraryService,
     cover_cache: &mut CoverArtCache,
 ) -> Vec<AlbumGroup> {
@@ -944,12 +963,16 @@ fn group_runs(
             .map(|m| m.title.clone())
             .unwrap_or_else(|| SharedString::new_static("Unknown"));
         let artist = meta.filter(|_| with_artist).and_then(|m| m.artist.clone());
+        let with = meta
+            .filter(|_| !with_artist)
+            .and_then(|m| with_line(&m.artists, page));
         let cover = cover_cache.get_small(track.cover_art_id, library);
         let row = TrackRow::from_track(track, credits);
         groups.push(AlbumGroup {
             album_id,
             album_title,
             artist,
+            with,
             year_label: track.year.map(|y| y.to_string().into()),
             cover,
             has_credits: !row.credit.is_empty(),
@@ -1650,7 +1673,11 @@ fn release_strip(
             continue;
         };
         let target = MenuTarget::Album(album_id);
-        let year = group.year_label.clone().unwrap_or_default();
+        let year: SharedString = match (&group.year_label, &group.with) {
+            (Some(year), Some(with)) => format!("{year} \u{00b7} {with}").into(),
+            (Some(only), None) | (None, Some(only)) => only.clone(),
+            (None, None) => SharedString::default(),
+        };
         row = row.child(
             v_flex()
                 .id(("release_tile", album_id as u64))

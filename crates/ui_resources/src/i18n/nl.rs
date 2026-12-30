@@ -68,6 +68,7 @@ pub static NL: Strings = lang! {
     release_compilations: "Compilaties",
     release_other: "Overig",
     release_appears_on: "Te horen op",
+    with_artists_t: "met {}",
     cover_copy: "Hoes kopiëren",
     cover_save: "Hoes opslaan…",
     bio_source: "Bron",
