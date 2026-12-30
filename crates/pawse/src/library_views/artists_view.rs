@@ -357,18 +357,34 @@ impl ArtistsView {
         let order: Vec<usize> = if self.filter.is_empty() {
             view_order::order_artists(&self.keys, prefs.sort, prefs.desc)
         } else {
-            fuzzy_sorted(
+            // An artist's own name outranks a match on a name it is credited with,
+            // so "Yan Jun" lists Yan Jun before the people who made records with them.
+            let mut order = fuzzy_sorted(
                 &mut self.matcher,
                 &self.filter,
-                self.artists_all.iter().enumerate().map(|(ix, a)| {
-                    let hay = self
-                        .search_haystacks
-                        .get(&a.id)
-                        .map(String::as_str)
-                        .unwrap_or(a.name.as_str());
-                    (ix, hay)
-                }),
-            )
+                self.artists_all
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, a)| (ix, a.name.as_str())),
+            );
+            let named: std::collections::HashSet<usize> = order.iter().copied().collect();
+            order.extend(
+                fuzzy_sorted(
+                    &mut self.matcher,
+                    &self.filter,
+                    self.artists_all.iter().enumerate().map(|(ix, a)| {
+                        let hay = self
+                            .search_haystacks
+                            .get(&a.id)
+                            .map(String::as_str)
+                            .unwrap_or(a.name.as_str());
+                        (ix, hay)
+                    }),
+                )
+                .into_iter()
+                .filter(|ix| !named.contains(ix)),
+            );
+            order
         };
 
         self.sections =
