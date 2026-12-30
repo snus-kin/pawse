@@ -38,6 +38,7 @@ pub static NL: Strings = lang! {
 
     settings: "Instellingen",
     search_placeholder: "Zoeken...",
+    tab_home: "Start",
     tab_albums: "Albums",
     tab_artists: "Artiesten",
     tab_genres: "Genres",

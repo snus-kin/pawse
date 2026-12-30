@@ -1044,6 +1044,35 @@ fn upsert_remote_track(conn: &Connection, binding_id: i64, song: &RemoteSong) ->
     Ok(changed)
 }
 
+/// Which stored covers were flattened onto white. Older ones are rebuilt in
+/// place, keeping their ids, by the next full scan or server sync.
+fn ensure_flattened_covers(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS flattened_covers (hash TEXT PRIMARY KEY);")?;
+    Ok(())
+}
+
+fn upsert_cover(
+    conn: &Connection,
+    hash: &str,
+    small: &[u8],
+    large: &[u8],
+    source_path: &str,
+    embedded: bool,
+) -> Result<()> {
+    ensure_flattened_covers(conn)?;
+    conn.execute(
+        "INSERT INTO cover_art (hash, small, large, source_path, embedded) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(hash) DO UPDATE SET small = excluded.small, large = excluded.large",
+        rusqlite::params![hash, small, large, source_path, embedded],
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO flattened_covers (hash) VALUES (?1)",
+        [hash],
+    )?;
+    Ok(())
+}
+
 /// What servers say about their songs. Made on demand and left out of the
 /// numbered migrations, so it can't collide with one added upstream.
 fn ensure_server_activity(conn: &Connection) -> Result<()> {
@@ -1120,10 +1149,13 @@ fn apply_remote_listing(
         |row| row.get(0),
     )?;
     for cover in covers {
-        tx.execute(
-            "INSERT OR IGNORE INTO cover_art (hash, small, large, source_path, embedded) \
-             VALUES (?1, ?2, ?3, ?4, 0)",
-            rusqlite::params![cover.hash, cover.small, cover.large, cover.source_path],
+        upsert_cover(
+            &tx,
+            &cover.hash,
+            &cover.small,
+            &cover.large,
+            &cover.source_path,
+            false,
         )?;
     }
     let now = unix_now();
@@ -2329,6 +2361,11 @@ impl LibraryRepository for SqliteLibrary {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        ensure_flattened_covers(&tx)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO flattened_covers (hash) VALUES (?1)",
+            [&hash],
+        )?;
         tx.commit()?;
         Ok(id)
     }
@@ -3495,7 +3532,10 @@ impl LibraryRepository for SqliteLibrary {
 
     fn cover_art_hashes(&self) -> Result<Vec<(String, i64)>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT hash, id FROM cover_art")?;
+        ensure_flattened_covers(&conn)?;
+        let mut stmt = conn.prepare(
+            "SELECT hash, id FROM cover_art WHERE hash IN (SELECT hash FROM flattened_covers)",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })?;
@@ -3607,11 +3647,13 @@ impl LibraryRepository for SqliteLibrary {
 
     fn remote_cover_hashes(&self, source_id: i64) -> Result<HashMap<String, String>> {
         let conn = self.conn.lock().unwrap();
+        ensure_flattened_covers(&conn)?;
         let mut stmt = conn.prepare(
             "SELECT DISTINCT rt.cover_key, rt.cover_hash FROM remote_tracks rt \
              JOIN media_bindings b ON b.id = rt.binding_id \
              JOIN cover_art c ON c.hash = rt.cover_hash \
-             WHERE b.source_id = ?1 AND rt.cover_key IS NOT NULL",
+             WHERE b.source_id = ?1 AND rt.cover_key IS NOT NULL \
+               AND c.hash IN (SELECT hash FROM flattened_covers)",
         )?;
         let rows = stmt.query_map([source_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<std::result::Result<HashMap<_, _>, _>>()
@@ -4506,7 +4548,10 @@ impl ScanSession {
         // covers on a re-scan resolve here with neither a thumbnail nor a SELECT.
         let mut cover_cache = HashMap::new();
         {
-            let mut stmt = conn.prepare("SELECT hash, id FROM cover_art")?;
+            ensure_flattened_covers(&conn)?;
+            let mut stmt = conn.prepare(
+                "SELECT hash, id FROM cover_art WHERE hash IN (SELECT hash FROM flattened_covers)",
+            )?;
             let rows = stmt.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
             })?;
@@ -5132,11 +5177,7 @@ impl ScanWrite for ScanSession {
     ) -> Result<()> {
         if !self.cover_cache.contains_key(hash) {
             self.begin()?;
-            self.conn.execute(
-                "INSERT OR IGNORE INTO cover_art (hash, small, large, source_path, embedded) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![hash, small, large, source_path, embedded],
-            )?;
+            upsert_cover(&self.conn, hash, &small, &large, &source_path, embedded)?;
             let id: i64 =
                 self.conn
                     .query_row("SELECT id FROM cover_art WHERE hash = ?1", [hash], |row| {

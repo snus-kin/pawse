@@ -44,6 +44,15 @@ pub fn decode_cover_tile(bytes: &[u8]) -> Option<Arc<RenderImage>> {
     Some(render_tile(decoded.to_rgba8()))
 }
 
+/// A picture with transparency, laid over white; `None` for any other.
+pub fn decode_transparent(bytes: &[u8]) -> Option<Arc<RenderImage>> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    decoded
+        .color()
+        .has_alpha()
+        .then(|| render_tile(music_library::thumbnail::on_white(decoded).into_rgba8()))
+}
+
 pub fn render_tile(mut raster: image::RgbaImage) -> Arc<RenderImage> {
     for pixel in raster.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);

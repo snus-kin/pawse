@@ -38,6 +38,7 @@ pub static JA: Strings = lang! {
 
     settings: "設定",
     search_placeholder: "検索...",
+    tab_home: "ホーム",
     tab_albums: "アルバム",
     tab_artists: "アーティスト",
     tab_genres: "ジャンル",

@@ -38,6 +38,7 @@ pub static SV: Strings = lang! {
 
     settings: "Inställningar",
     search_placeholder: "Sök...",
+    tab_home: "Hem",
     tab_albums: "Album",
     tab_artists: "Artister",
     tab_genres: "Genrer",

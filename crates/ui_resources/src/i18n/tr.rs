@@ -38,6 +38,7 @@ pub static TR: Strings = lang! {
 
     settings: "Ayarlar",
     search_placeholder: "Ara...",
+    tab_home: "Ana sayfa",
     tab_albums: "Albümler",
     tab_artists: "Sanatçılar",
     tab_genres: "Türler",

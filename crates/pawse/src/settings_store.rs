@@ -271,6 +271,31 @@ impl MeterModule {
     ];
 }
 
+/// A row of the Home page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HomeSection {
+    ContinueListening,
+    RecentlyAdded,
+    Rediscover,
+    MostPlayed,
+    RandomAlbums,
+    RandomArtists,
+    NeverPlayed,
+}
+
+impl HomeSection {
+    pub const ALL: [HomeSection; 7] = [
+        HomeSection::ContinueListening,
+        HomeSection::RecentlyAdded,
+        HomeSection::Rediscover,
+        HomeSection::MostPlayed,
+        HomeSection::RandomAlbums,
+        HomeSection::RandomArtists,
+        HomeSection::NeverPlayed,
+    ];
+}
+
 fn default_meter_order() -> Vec<MeterModule> {
     MeterModule::ALL.to_vec()
 }
@@ -704,6 +729,10 @@ pub struct UserSettings {
     pub full_screen_mode: FullScreenMode,
     #[serde(default)]
     pub spectrum_visible: bool,
+    #[serde(default)]
+    pub home_order: Vec<HomeSection>,
+    #[serde(default)]
+    pub home_hidden: Vec<HomeSection>,
     #[serde(default = "default_meter_order")]
     pub meter_order: Vec<MeterModule>,
     #[serde(default = "default_meter_hidden")]
@@ -870,6 +899,8 @@ impl Default for UserSettings {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::default(),
             spectrum_visible: false,
+            home_order: Vec::new(),
+            home_hidden: Vec::new(),
             meter_order: default_meter_order(),
             meter_hidden: default_meter_hidden(),
             meter_options: MeterOptions::default(),
@@ -1909,6 +1940,47 @@ impl SettingsStore {
         self.save()
     }
 
+    /// Every Home row, top to bottom, whether it is shown or not.
+    pub fn home_order(&self) -> Vec<HomeSection> {
+        let mut order = Vec::with_capacity(HomeSection::ALL.len());
+        for &section in self.settings.home_order.iter().chain(&HomeSection::ALL) {
+            if !order.contains(&section) {
+                order.push(section);
+            }
+        }
+        order
+    }
+
+    pub fn home_shows(&self, section: HomeSection) -> bool {
+        !self.settings.home_hidden.contains(&section)
+    }
+
+    pub fn toggle_home_section(&mut self, section: HomeSection) -> anyhow::Result<()> {
+        if self.home_shows(section) {
+            self.settings.home_hidden.push(section);
+        } else {
+            self.settings.home_hidden.retain(|&s| s != section);
+        }
+        self.save()
+    }
+
+    pub fn move_home_section(&mut self, section: HomeSection, up: bool) -> anyhow::Result<()> {
+        let mut order = self.home_order();
+        let Some(at) = order.iter().position(|&s| s == section) else {
+            return Ok(());
+        };
+        let other = if up {
+            at.checked_sub(1)
+        } else {
+            Some(at + 1).filter(|&i| i < order.len())
+        };
+        if let Some(other) = other {
+            order.swap(at, other);
+        }
+        self.settings.home_order = order;
+        self.save()
+    }
+
     /// Every module, left to right, whether it is shown or not.
     pub fn meter_order(&self) -> Vec<MeterModule> {
         let mut order = Vec::with_capacity(MeterModule::ALL.len());
@@ -2788,6 +2860,8 @@ mod tests {
             cover_show_controls: true,
             full_screen_mode: FullScreenMode::System,
             spectrum_visible: true,
+            home_order: vec![HomeSection::MostPlayed],
+            home_hidden: vec![HomeSection::NeverPlayed],
             meter_order: vec![MeterModule::Vu, MeterModule::Oscilloscope],
             meter_hidden: vec![MeterModule::Spectrum],
             meter_options: MeterOptions {

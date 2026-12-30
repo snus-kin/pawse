@@ -38,6 +38,7 @@ pub static VI: Strings = lang! {
 
     settings: "Cài đặt",
     search_placeholder: "Tìm...",
+    tab_home: "Trang chủ",
     tab_albums: "Album",
     tab_artists: "Nghệ sĩ",
     tab_genres: "Thể loại",

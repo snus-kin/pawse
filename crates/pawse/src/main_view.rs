@@ -682,7 +682,7 @@ impl MainView {
             lyrics_view,
             playlist_popup,
             is_drilled_in: false,
-            current_tab: LibraryRootTab::Albums,
+            current_tab: LibraryRootTab::Home,
             view_menu_tab,
             show_settings: false,
             return_to_cover: false,
@@ -1014,6 +1014,12 @@ impl MainView {
             cx.propagate();
             return;
         }
+        // Home has nothing to filter: search the albums.
+        self.library_view.update(cx, |view, cx| {
+            if view.current_tab() == Some(LibraryRootTab::Home) {
+                view.select_tab(LibraryRootTab::Albums, cx);
+            }
+        });
         self.search_input
             .update(cx, |input, cx| input.focus(window, cx));
     }

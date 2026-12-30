@@ -38,6 +38,7 @@ pub static TH: Strings = lang! {
 
     settings: "การตั้งค่า",
     search_placeholder: "ค้นหา...",
+    tab_home: "หน้าแรก",
     tab_albums: "อัลบั้ม",
     tab_artists: "ศิลปิน",
     tab_genres: "แนวเพลง",

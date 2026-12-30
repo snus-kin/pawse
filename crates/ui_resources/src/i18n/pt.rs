@@ -38,6 +38,7 @@ pub static PT: Strings = lang! {
 
     settings: "Configurações",
     search_placeholder: "Buscar...",
+    tab_home: "Início",
     tab_albums: "Álbuns",
     tab_artists: "Artistas",
     tab_genres: "Géneros",
