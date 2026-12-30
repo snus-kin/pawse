@@ -3482,7 +3482,7 @@ mod tests {
         song.added_at = Some(1_000);
         song.play_count = Some(7);
         song.last_played_at = Some(2_000);
-        lib.apply_remote_listing(source, std::slice::from_ref(&song), &[])
+        lib.apply_remote_listing(source, std::slice::from_ref(&song))
             .unwrap();
         // The scan is what turns a listing into tracks.
         scan(&lib, vec![]);
@@ -3494,7 +3494,7 @@ mod tests {
 
         // The next listing replaces it.
         song.play_count = Some(8);
-        lib.apply_remote_listing(source, &[song], &[]).unwrap();
+        lib.apply_remote_listing(source, &[song]).unwrap();
         assert_eq!(history(&lib), (1_000, 8, 2_000));
         let track = lib.track_activity().unwrap()[0].track_id;
         assert_eq!(lib.play_counts().unwrap(), [(track, 8)]);
