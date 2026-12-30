@@ -1,3 +1,4 @@
+use crate::artist_split::split_artists;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -2080,8 +2081,12 @@ impl ScanBaseline {
 fn reindex_one(repo: &dyn LibraryRepository, track_id: i64, path: &Path) -> anyhow::Result<()> {
     let scanned = music_indexer::metadata::read_metadata(path)?;
 
-    let artist_names = clean_artist_names(scanned.artist_names.clone());
-    let album_artist_names = clean_artist_names(scanned.album_artist_names.clone());
+    let artist_names = clean_artist_names(split_artists(
+        scanned.artist_names.clone(),
+        scanned.title.as_deref(),
+    ));
+    let album_artist_names =
+        clean_artist_names(split_artists(scanned.album_artist_names.clone(), None));
     let artist_ids = resolve_artists(repo, &artist_names)?;
     let album_title = music_library::clean_album_title(scanned.album_title.clone());
 
@@ -2346,13 +2351,15 @@ pub(crate) fn disc_number(tagged: Option<u32>, path: &Path) -> Option<u32> {
 
 fn to_scan_track(track: PreparedTrack) -> ScanTrack {
     let file_size = std::fs::metadata(&track.path).ok().map(|meta| meta.len());
+    // Before the title moves into the track.
+    let artist_names = split_artists(track.artist_names, track.title.as_deref());
     ScanTrack {
         file_size,
         path: track.path.to_string_lossy().into_owned(),
         title: track.title,
         album_title: music_library::clean_album_title(track.album_title),
-        artist_names: clean_artist_names(track.artist_names),
-        album_artist_names: clean_artist_names(track.album_artist_names),
+        artist_names: clean_artist_names(artist_names),
+        album_artist_names: clean_artist_names(split_artists(track.album_artist_names, None)),
         track_number: track.track_number,
         disc_number: disc_number(track.disc_number, &track.path),
         year: track.year,
