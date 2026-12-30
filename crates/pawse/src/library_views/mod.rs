@@ -15,6 +15,7 @@ mod playlist_export;
 mod playlist_import;
 pub mod playlist_tracks_view;
 pub mod playlists_view;
+mod release_type;
 pub(crate) mod track_row;
 pub mod tracks_view;
 pub mod view_menu;

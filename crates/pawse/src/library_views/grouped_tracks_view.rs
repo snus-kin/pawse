@@ -31,11 +31,15 @@ use ui_components::cover_thumb::cover_thumb;
 use crate::fuzzy::fuzzy_scored;
 use crate::library_service::{LibraryEvent, LibraryService};
 use crate::library_views::albums_view::no_matches;
+use crate::library_views::cover_grid::{self, MeasuredGrid};
+use crate::library_views::item_menu::{ACTIONS_GROUP, MenuTarget, item_menu, tile_actions};
+use crate::library_views::release_type::{Release, classify};
 use crate::library_views::track_row::{TITLE_MIN_WIDTH, artist_column, guest_credits};
 use crate::localization::{LangChanged, tr};
 use crate::now_playing::{NavigateToAlbumRequested, NavigateToArtistRequested};
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
+use gpui_component::menu::ContextMenuExt as _;
 use music_library::{ArtistGrouping, GenreSort, SoundGenres};
 
 const TRACK_ROW_HEIGHT: f32 = 36.;
@@ -75,6 +79,7 @@ struct AlbumGroup {
     year_label: Option<SharedString>,
     cover: Option<Arc<Image>>,
     has_credits: bool,
+    minutes: f32,
     tracks: Vec<TrackRow>,
     /// Indices of `tracks` in the flat artist-wide list (used as playback queue index).
     global_indices: Vec<usize>,
@@ -97,7 +102,32 @@ enum ItemKind {
     AlbumHeader(usize),
     DiscHeader(SharedString, bool),
     Track(usize, usize),
+    /// Artist page: a release-type heading.
+    TypeHeader(SharedString),
+    /// Artist page: one row of cover tiles (indices into `groups`).
+    Strip(Vec<usize>),
 }
+
+/// Cover grid geometry for the artist page, from the measured width.
+#[derive(Clone, Copy, PartialEq)]
+struct Grid {
+    columns: usize,
+    tile_width: f32,
+    rem: f32,
+}
+
+impl Grid {
+    fn new(width: f32, rem: f32) -> Self {
+        let (columns, tile_width) = cover_grid::grid_metrics(if width > 0. { width } else { 800. });
+        Self {
+            columns,
+            tile_width,
+            rem,
+        }
+    }
+}
+
+const RELEASE_HEADER_HEIGHT: f32 = 44.;
 
 enum Scope {
     Artist {
@@ -169,6 +199,8 @@ pub struct GroupedTracksView {
     album_menu: Option<AlbumMenu>,
     partial_albums: HashSet<i64>,
     show_full_albums: bool,
+    measured_width: Pixels,
+    grid: Grid,
     missing_in_cache: bool,
     fills_seen: u64,
     _fill_subscription: Subscription,
@@ -253,7 +285,16 @@ impl GroupedTracksView {
             cx.observe(&cards, |this, cards, cx| this.follow_card(cards, cx))
         });
         let card = wants_card.then(|| cards.read(cx).card(&title)).flatten();
-        let (items, sizes) = Self::build_items(&groups, tr(), header_height(card.as_deref()));
+        let grid = Grid::new(
+            0.,
+            f32::from(cx.global::<SettingsStore>().font_scale().px()),
+        );
+        let (items, sizes) = Self::build_items(
+            &groups,
+            tr(),
+            header_height(card.as_deref()),
+            (!scope.is_genre()).then_some((&partial_albums, false, grid)),
+        );
 
         let engine_subscription = cx.subscribe(
             &engine_event_bus,
@@ -363,6 +404,8 @@ impl GroupedTracksView {
             album_menu: None,
             partial_albums,
             show_full_albums: false,
+            measured_width: px(0.),
+            grid,
             missing_in_cache,
             fills_seen,
             _fill_subscription: fill_subscription,
@@ -379,7 +422,12 @@ impl GroupedTracksView {
 
     fn rebuild_items(&mut self) {
         let header = header_height(self.card.as_deref());
-        let (items, sizes) = Self::build_items(&self.groups, tr(), header);
+        let release = (!self.scope.is_genre()).then_some((
+            &self.partial_albums,
+            self.show_full_albums,
+            self.grid,
+        ));
+        let (items, sizes) = Self::build_items(&self.groups, tr(), header, release);
         self.items = items;
         self.item_sizes = Rc::new(sizes);
     }
@@ -431,9 +479,41 @@ impl GroupedTracksView {
         groups: &[AlbumGroup],
         strings: &ui_resources::i18n::Strings,
         header: f32,
+        release: Option<(&HashSet<i64>, bool, Grid)>,
     ) -> (Vec<ItemKind>, Vec<Size<Pixels>>) {
         let mut items = vec![ItemKind::PageHeader];
         let mut sizes = vec![size(px(300.), px(header))];
+        if let Some((partial, show_full, grid)) = release {
+            let kinds: Vec<Release> = groups
+                .iter()
+                .map(|g| {
+                    let appears_on =
+                        !show_full && g.album_id.is_some_and(|id| partial.contains(&id));
+                    classify(&g.album_title, g.tracks.len(), g.minutes, appears_on)
+                })
+                .collect();
+            let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
+            for (kind, label) in [
+                (Release::Album, &strings.release_albums),
+                (Release::Ep, &strings.release_eps),
+                (Release::Single, &strings.release_singles),
+                (Release::Live, &strings.release_live),
+                (Release::Compilation, &strings.release_compilations),
+                (Release::AppearsOn, &strings.release_appears_on),
+            ] {
+                let members: Vec<usize> = (0..groups.len()).filter(|&i| kinds[i] == kind).collect();
+                if members.is_empty() {
+                    continue;
+                }
+                items.push(ItemKind::TypeHeader(label.clone()));
+                sizes.push(size(px(300.), px(RELEASE_HEADER_HEIGHT)));
+                for row in members.chunks(grid.columns) {
+                    items.push(ItemKind::Strip(row.to_vec()));
+                    sizes.push(size(px(300.), px(strip)));
+                }
+            }
+            return (items, sizes);
+        }
         for (g_ix, g) in groups.iter().enumerate() {
             items.push(ItemKind::AlbumHeader(g_ix));
             sizes.push(size(px(300.), px(ALBUM_HEADER_HEIGHT + 1.)));
@@ -707,6 +787,10 @@ fn build_haystacks(
         .collect()
 }
 
+fn minutes(track: &music_library::Track) -> f32 {
+    track.duration_ms.unwrap_or(0) as f32 / 60_000.
+}
+
 fn group_runs(
     tracks: &[Rc<music_library::Track>],
     indices: impl IntoIterator<Item = usize>,
@@ -725,6 +809,7 @@ fn group_runs(
         {
             let row = TrackRow::from_track(track, credits);
             last.has_credits |= !row.credit.is_empty();
+            last.minutes += minutes(track);
             last.tracks.push(row);
             last.global_indices.push(ix);
             continue;
@@ -743,6 +828,7 @@ fn group_runs(
             year_label: track.year.map(|y| y.to_string().into()),
             cover,
             has_credits: !row.credit.is_empty(),
+            minutes: minutes(track),
             tracks: vec![row],
             global_indices: vec![ix],
         });
@@ -791,10 +877,27 @@ impl Render for GroupedTracksView {
             tag_editor_enabled,
             buttons: RowButtonColors::from_cx(cx),
         };
+        if !self.scope.is_genre() {
+            let grid = Grid::new(f32::from(self.measured_width), f32::from(window.rem_size()));
+            if grid != self.grid {
+                self.grid = grid;
+                self.rebuild_items();
+            }
+        }
+        let tiles = TileStyle {
+            width: self.grid.tile_width,
+            rem: self.grid.rem,
+            hover: list_hover,
+            muted_fg,
+            fallback_bg,
+        };
         let item_sizes = self.item_sizes.clone();
         v_flex()
             .size_full()
             .relative()
+            .when(!self.scope.is_genre(), |el| {
+                el.child(cover_grid::width_probe(cx))
+            })
             .child(
                 v_virtual_list(
                     cx.entity().clone(),
@@ -818,6 +921,17 @@ impl Render for GroupedTracksView {
                                 ),
                                 ItemKind::Track(g_ix, t_ix) => {
                                     artist_track_row(view, *g_ix, *t_ix, &p, cx)
+                                }
+                                ItemKind::TypeHeader(label) => cover_grid::section_header(
+                                    label.clone(),
+                                    cover_grid::GRID_PAD_X + cover_grid::TILE_PAD,
+                                    RELEASE_HEADER_HEIGHT,
+                                    border,
+                                )
+                                .into_any_element(),
+                                ItemKind::Strip(g_ixs) => {
+                                    let g_ixs = g_ixs.clone();
+                                    release_strip(view, &g_ixs, &tiles, cx)
                                 }
                             })
                             .collect::<Vec<_>>()
@@ -1373,4 +1487,89 @@ fn page_header_static(name: SharedString) -> gpui::Div {
             .font_weight(FontWeight::SEMIBOLD)
             .child(name),
     )
+}
+
+impl MeasuredGrid for GroupedTracksView {
+    fn measured_width(&self) -> Pixels {
+        self.measured_width
+    }
+
+    fn set_grid_width(&mut self, width: Pixels) {
+        self.measured_width = width;
+    }
+}
+
+struct TileStyle {
+    width: f32,
+    rem: f32,
+    hover: gpui::Hsla,
+    muted_fg: gpui::Hsla,
+    fallback_bg: gpui::Hsla,
+}
+
+fn release_strip(
+    view: &GroupedTracksView,
+    g_ixs: &[usize],
+    t: &TileStyle,
+    cx: &mut Context<GroupedTracksView>,
+) -> gpui::AnyElement {
+    let cover_size = (t.width - 2. * cover_grid::TILE_PAD).max(1.);
+    let (title_h, sub_h) = cover_grid::caption_heights(t.rem);
+    let mut row = h_flex()
+        .w_full()
+        .px(px(cover_grid::GRID_PAD_X))
+        .gap(px(cover_grid::TILE_GAP))
+        .items_start();
+    for &g_ix in g_ixs {
+        let group = &view.groups[g_ix];
+        let Some(album_id) = group.album_id else {
+            continue;
+        };
+        let target = MenuTarget::Album(album_id);
+        let year = group.year_label.clone().unwrap_or_default();
+        row = row.child(
+            v_flex()
+                .id(("release_tile", album_id as u64))
+                .w(px(t.width))
+                .flex_shrink_0()
+                .p(px(cover_grid::TILE_PAD))
+                .gap(px(cover_grid::TILE_TEXT_GAP))
+                .rounded(px(cover_grid::TILE_RADIUS + cover_grid::TILE_PAD))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .group(ACTIONS_GROUP)
+                .child(tile_actions(target, cover_size, cx))
+                .child(cover_thumb(
+                    group.cover.as_ref(),
+                    cover_size,
+                    cover_grid::TILE_RADIUS,
+                    t.fallback_bg,
+                    t.muted_fg,
+                ))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(title_h))
+                        .line_height(px(title_h))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .text_sm()
+                        .child(group.album_title.clone()),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(sub_h))
+                        .line_height(px(sub_h))
+                        .text_xs()
+                        .text_color(t.muted_fg)
+                        .child(year),
+                )
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(NavigateToAlbumRequested { album_id });
+                }))
+                .context_menu(move |menu, _, _| item_menu(menu, target)),
+        );
+    }
+    row.into_any_element()
 }

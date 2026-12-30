@@ -281,3 +281,7 @@ Owner's calls; ask before changing.
 
 - `item_menu.rs` — the right-click menu of an album or artist (an album's also has the cover items of `cover_actions.rs`: expand, copy, save) and `item_actions`, the play / play next / queue buttons that appear while a grid tile or list row is hovered (`ACTIONS_GROUP` names the hover group on the row; `tile_actions` lays them over the picture).
 - The album header (`album_info.rs`) has the same three as always-visible buttons; its cover opens the expanded view on click.
+
+## Artist page release types
+
+The artist page (not genres) shows covers only, split into Albums, EPs, Singles, Live, Compilations and Appears on. `release_type::classify` guesses the type from the title and the size, because the library stores none. Albums where the artist has only some tracks (and the full-albums toggle is off) go under Appears on. Columns come from the measured width; click opens the album.
