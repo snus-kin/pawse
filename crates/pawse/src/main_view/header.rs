@@ -41,8 +41,6 @@ pub(super) struct HeaderState {
     pub title_bar: Hsla,
     pub veil: Option<cover_backdrop::Veil>,
     pub scale: f32,
-    pub show_settings: bool,
-    pub show_tools: bool,
     pub cover_mode: bool,
     pub is_drilled_in: bool,
     pub current_tab: LibraryRootTab,
@@ -126,9 +124,8 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
         ..
     } = state;
     let in_title_bar = matches!(placement, Placement::TitleBar);
-    let show_screen = state.show_settings || state.show_tools;
     let cover_mode = state.cover_mode;
-    let has_back = !cover_mode && (show_screen || state.is_drilled_in);
+    let has_back = !cover_mode && state.is_drilled_in;
     let active_tab = (!cover_mode).then_some(state.current_tab);
     let muted = Colors::muted(cx);
     let foreground = Colors::foreground(cx);
@@ -138,10 +135,9 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
     let liked_enabled = settings.liked_enabled();
     let playlists_enabled = settings.playlists_enabled();
     let genres_enabled = settings.genres_enabled();
-    let tools_enabled = settings.tools_enabled();
     let view_menu = state
         .view_menu_tab
-        .filter(|_| !show_screen && !cover_mode)
+        .filter(|_| !cover_mode)
         .map(|tab| view_menu(tab, scale));
 
     let left_buttons = div()
@@ -227,13 +223,8 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
         .items_center()
         .gap_2()
         .when(in_title_bar, guard)
-        .when(update_ready && !show_screen, |d| {
-            d.child(update_button(scale, cx))
-        })
-        .when(!show_screen && tools_enabled, |d| {
-            d.child(tools_button(scale, cx))
-        })
-        .when(!show_screen, |d| d.child(settings_gear_button(scale, cx)))
+        .when(update_ready, |d| d.child(update_button(scale, cx)))
+        .child(settings_gear_button(scale, cx))
         .child(parts.audio_settings.clone());
     let right_group = div()
         .flex_1()
@@ -249,7 +240,7 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
         Placement::TitleBar => root.size_full(),
     };
     root.child(left_group)
-        .when(!show_screen && !cover_mode, |d| {
+        .when(!cover_mode, |d| {
             let menu_slot = px(VIEW_MENU_GAP + view_menu::TRIGGER_SIZE * scale);
             d.child(
                 div()
@@ -313,22 +304,6 @@ fn settings_gear_button(scale: f32, cx: &mut Context<MainView>) -> impl IntoElem
         .on_click(cx.listener(|this, _, window, cx| this.open_settings(0, window, cx)))
 }
 
-fn tools_button(scale: f32, cx: &mut Context<MainView>) -> impl IntoElement {
-    Button::new("tools_button")
-        .ghost()
-        .compact()
-        .rounded_full()
-        .w(px(40. * scale))
-        .h(px(40. * scale))
-        .icon(
-            Icon::default()
-                .path("icons/tools.svg")
-                .size(px(20. * scale)),
-        )
-        .native_tooltip(crate::tools::title())
-        .on_click(cx.listener(|this, _, window, cx| this.open_tools_page(0, window, cx)))
-}
-
 fn update_button(scale: f32, cx: &mut Context<MainView>) -> impl IntoElement {
     Button::new("update_button")
         .ghost()
@@ -361,11 +336,7 @@ fn back_button(
         .hover(move |style| style.bg(hover_bg))
         .on_click(cx.listener(|this, _, window, cx| {
             this.leave_overlays(window, cx);
-            if this.show_settings || this.show_tools {
-                this.leave_screens(cx);
-            } else {
-                this.library_view.update(cx, |view, cx| view.go_back(cx));
-            }
+            this.library_view.update(cx, |view, cx| view.go_back(cx));
         }))
         .child(
             svg()

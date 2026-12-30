@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use audio_engine::EngineEvent;
+use gpui::ImageSource;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Animation, AnimationExt, App, AppContext, BoxShadow, ClickEvent, Context, Div, Entity,
@@ -86,6 +87,8 @@ pub struct CoverModeView {
     show_queue: bool,
     controls_held: bool,
     meters: Entity<MetersView>,
+    /// The cover is filling the view after a click.
+    zoomed: bool,
     cover_volume: Entity<CoverVolume>,
     progress: Entity<TrackProgressSlider>,
     _full_cover_task: Option<Task<()>>,
@@ -308,6 +311,16 @@ fn stack_layout(
     }
 }
 
+/// Shrinks the box, keeping its shape, to a picture `natural_w` wide.
+fn cap_to_natural((w, h): (f32, f32), natural_w: f32) -> (f32, f32) {
+    let scale = if natural_w > 0. && natural_w < w {
+        natural_w / w
+    } else {
+        1.
+    };
+    (w * scale, h * scale)
+}
+
 fn fit_cover_box(aspect: Option<f32>, max_w: f32, max_h: f32) -> (f32, f32) {
     match aspect {
         Some(a) if a.is_finite() && a > 0. => {
@@ -446,6 +459,7 @@ impl CoverModeView {
             show_queue: false,
             controls_held: false,
             meters,
+            zoomed: false,
             cover_volume,
             progress,
             _full_cover_task: None,
@@ -640,6 +654,9 @@ impl CoverModeView {
     }
 
     pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if !active {
+            self.zoomed = false;
+        }
         if self.active == active {
             return;
         }
@@ -1046,7 +1063,42 @@ impl Render for CoverModeView {
             bar_max + text_h,
             show_text,
         );
-        let progress_w = cover_w * COVER_PROGRESS_W_FRAC;
+        // Never draw a picture larger than it is: one image pixel to one screen pixel.
+        let (cover_w, cover_h) = match &self.full_cover {
+            Some(image) => cap_to_natural(
+                (cover_w, cover_h),
+                image.size(0).width.0 as f32 / window.scale_factor(),
+            ),
+            None => (cover_w, cover_h),
+        };
+        let progress_w = (cover_w * COVER_PROGRESS_W_FRAC).max(COVER_MIN_SIDE);
+        let zoom = self
+            .zoomed
+            .then(|| self.full_cover.clone().or_else(|| self.large_cover.clone()))
+            .flatten()
+            .map(|image| {
+                let size = image.size(0);
+                let aspect = size.width.0 as f32 / size.height.0.max(1) as f32;
+                let (w, h) =
+                    fit_cover_box(Some(aspect), avail_w - COVER_MARGIN, avail_h - COVER_MARGIN);
+                div()
+                    .id("cm-cover-zoom")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui::black().opacity(0.92))
+                    .occlude()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.zoomed = false;
+                        cx.notify();
+                    }))
+                    .child(img(ImageSource::Render(image)).w(px(w)).h(px(h)))
+            });
         let wanted = self.active && strip_h.is_some();
         self.meters
             .update(cx, |meters, cx| meters.set_wanted(wanted, cx));
@@ -1162,7 +1214,16 @@ impl Render for CoverModeView {
                     .justify_center()
                     .pt(px(drop))
                     .when_some(strip_h, |d, height| d.pb(px(height)))
-                    .child(cover_square)
+                    .child(
+                        div()
+                            .id("cm-cover")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.zoomed = true;
+                                cx.notify();
+                            }))
+                            .child(cover_square),
+                    )
                     .when(show_text, |d| {
                         let mut row = h_flex()
                             .px(px(COVER_MARGIN))
@@ -1256,11 +1317,18 @@ impl Render for CoverModeView {
                 .absolute()
                 .size_full()
             })
+            .when_some(zoom, |d, overlay| d.child(overlay))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_small_picture_is_not_blown_up() {
+        assert_eq!(super::cap_to_natural((800., 800.), 500.), (500., 500.));
+        assert_eq!(super::cap_to_natural((400., 200.), 500.), (400., 200.));
+    }
+
     use super::{meters_view, sniff_image_format, stack_layout};
     use gpui::ImageFormat;
 

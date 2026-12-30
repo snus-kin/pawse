@@ -17,7 +17,6 @@ impl Global for LastScreen {}
 enum Screen {
     Library,
     Settings(usize),
-    Tools(usize),
     Cover { full_screen: bool },
 }
 
@@ -34,9 +33,7 @@ impl MainView {
                 full_screen: !self.cover_mode_view.read(cx).chrome_visible(),
             }
         } else if self.show_settings {
-            Screen::Settings(self.settings_screen.read(cx).page_ix())
-        } else if self.show_tools {
-            Screen::Tools(self.tools_view.read(cx).page_ix())
+            Screen::Settings(self.settings_screen.read(cx).tab())
         } else {
             Screen::Library
         };
@@ -79,8 +76,7 @@ impl MainView {
 
         match last.screen {
             Screen::Library => {}
-            Screen::Settings(page_ix) => self.open_settings_at(page_ix, None, window, cx),
-            Screen::Tools(page_ix) => self.open_tools_page(page_ix, window, cx),
+            Screen::Settings(tab) => self.open_tab(tab, window, cx),
             Screen::Cover { full_screen } => {
                 self.set_cover_mode(true, cx);
                 if full_screen {
