@@ -1732,6 +1732,9 @@ fn release_strip(
                         .w_full()
                         .h(px(sub_h))
                         .line_height(px(sub_h))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
                         .text_xs()
                         .text_color(t.muted_fg)
                         .child(year),
