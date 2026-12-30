@@ -1784,7 +1784,8 @@ impl SqliteLibrary {
             if plan.is_empty() {
                 break;
             }
-            let marks = vec!["?"; plan.len()].join(",");
+            let compounds =
+                serde_json::to_string(&plan.keys().collect::<Vec<_>>()).expect("ids serialise");
             for (table, cols, vals) in [
                 ("track_artists", ", role", ", 'main'"),
                 ("track_album_artists", "", ""),
@@ -1792,12 +1793,11 @@ impl SqliteLibrary {
                 let rows: Vec<(i64, i64)> = tx
                     .prepare(&format!(
                         "SELECT track_id, artist_id FROM {table} WHERE track_id IN \
-                         (SELECT track_id FROM {table} WHERE artist_id IN ({marks})) \
+                         (SELECT track_id FROM {table} WHERE artist_id IN \
+                          (SELECT value FROM json_each(?1))) \
                          ORDER BY track_id, position"
                     ))?
-                    .query_map(rusqlite::params_from_iter(plan.keys()), |row| {
-                        Ok((row.get(0)?, row.get(1)?))
-                    })?
+                    .query_map([&compounds], |row| Ok((row.get(0)?, row.get(1)?)))?
                     .collect::<std::result::Result<_, _>>()?;
                 let mut tracks: Vec<(i64, Vec<i64>)> = Vec::new();
                 for (track, artist) in rows {
@@ -1824,12 +1824,10 @@ impl SqliteLibrary {
                 }
             }
             tx.execute(
-                &format!(
-                    "DELETE FROM artists WHERE id IN ({marks}) \
-                     AND id NOT IN (SELECT artist_id FROM track_artists \
-                                    UNION SELECT artist_id FROM track_album_artists)"
-                ),
-                rusqlite::params_from_iter(plan.keys()),
+                "DELETE FROM artists WHERE id IN (SELECT value FROM json_each(?1)) \
+                 AND id NOT IN (SELECT artist_id FROM track_artists \
+                                UNION SELECT artist_id FROM track_album_artists)",
+                [&compounds],
             )?;
             for id in plan.keys() {
                 known.retain(|_, v| v != id);
@@ -2763,8 +2761,19 @@ impl LibraryRepository for SqliteLibrary {
 
     fn resolve_album_artists(&self) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
+        // Its own transaction: if splitting fails, album artists are still derived
+        // from the credits as tagged instead of being left empty.
+        let split = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(LibraryError::Database)
+            .and_then(|tx| {
+                self.split_combined_credits(&tx)?;
+                tx.commit().map_err(LibraryError::Database)
+            });
+        if let Err(e) = split {
+            log::warn!("Splitting combined artist credits failed: {e}");
+        }
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        self.split_combined_credits(&tx)?;
 
         let mut explicit: HashMap<i64, Vec<i64>> = HashMap::new();
         {
