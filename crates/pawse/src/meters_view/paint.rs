@@ -2,13 +2,14 @@ use gpui::{
     App, Bounds, ContentMask, Font, Hsla, PathBuilder, Pixels, Rgba, SharedString, TextAlign,
     TextRun, Window, fill, point, px, size,
 };
-use spectrum::meters::{Column, VU_REFERENCE_DB, trigger};
+use spectrum::meters::{Column, HISTORY, VU_REFERENCE_DB, trigger};
 use spectrum::{MAX_WINDOW, position};
 
 use super::Feed;
 use crate::settings_store::{MeterModule, MeterOptions};
 
 const GAP: f32 = 4.;
+const MAX_COLUMNS: f32 = 800.;
 const STEREO_FRAMES: usize = 1_024;
 const SPECTRUM_RANGE: (f32, f32) = (-12., -96.);
 const VU_RANGE: (f32, f32) = (-20., 3.);
@@ -49,6 +50,13 @@ fn columns(modules: &[MeterModule], width: f32) -> impl Iterator<Item = (MeterMo
         x += w + GAP;
         (module, at, w)
     })
+}
+
+/// The module under `x`, a distance from the bar's left edge.
+pub fn module_at(modules: &[MeterModule], width: f32, x: f32) -> Option<MeterModule> {
+    columns(modules, width)
+        .find(|&(_, at, w)| x >= at && x < at + w)
+        .map(|(module, ..)| module)
 }
 
 struct Painter<'a> {
@@ -208,8 +216,9 @@ impl Painter<'_> {
 
     fn waveform(&mut self, feed: &Feed, a: Area) {
         let mid = a.y + a.h / 2.;
-        let step = f32::from(self.options.waveform_zoom.max(1)) / 2.;
-        let count = (a.w / step) as usize;
+        // Widen the slices if the history is too short to reach across.
+        let step = (f32::from(self.options.waveform_zoom.max(1)) / 2.).max(a.w / HISTORY as f32);
+        let count = (a.w / step) as usize + 1;
         for (i, column) in feed.meters.columns().rev().take(count).enumerate() {
             let x = a.x + a.w - (i + 1) as f32 * step;
             let top = mid - column.max.clamp(-1., 1.) * a.h / 2.;
@@ -225,7 +234,8 @@ impl Painter<'_> {
 
     fn spectrogram(&mut self, feed: &Feed, a: Area) {
         const STEPS: u8 = 12;
-        let cell = f32::from(self.options.spectrogram_column.max(1));
+        // Very wide views get wider columns, which bounds the work and always fits.
+        let cell = f32::from(self.options.spectrogram_column.max(1)).max(a.w / MAX_COLUMNS);
         let bands = feed.buckets;
         let row = a.h / bands as f32;
         let count = (a.w / cell) as usize + 1;
@@ -462,6 +472,14 @@ fn vu_angle(vu: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_finds_the_module_under_it() {
+        let modules = [MeterModule::Waveform, MeterModule::Spectrum];
+        assert_eq!(module_at(&modules, 604., 10.), Some(MeterModule::Waveform));
+        assert_eq!(module_at(&modules, 604., 600.), Some(MeterModule::Spectrum));
+        assert_eq!(module_at(&modules, 604., 302.), None);
+    }
 
     #[test]
     fn modules_fill_the_width_without_overlapping() {

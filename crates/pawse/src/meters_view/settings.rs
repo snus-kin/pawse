@@ -1,8 +1,9 @@
-use gpui::{App, Div, ParentElement, SharedString, Styled, div};
+use gpui::{Anchor, App, Div, ParentElement, SharedString, Styled, div, px};
 use gpui_component::{
-    Disableable, Selectable, Sizable,
+    Disableable, Icon, Selectable, Sizable,
     button::{Button, ButtonGroup, ButtonVariants},
     h_flex,
+    popover::Popover,
     switch::Switch,
     v_flex,
 };
@@ -43,6 +44,27 @@ fn module_label(module: MeterModule) -> &'static str {
     }
 }
 
+/// The gear that opens one module's description and options.
+fn gear(module: MeterModule) -> Popover {
+    let ix = module as usize;
+    Popover::new(("meter-settings", ix))
+        .anchor(Anchor::TopRight)
+        .trigger(
+            Button::new(("meter-gear", ix))
+                .xsmall()
+                .ghost()
+                .icon(Icon::default().path("icons/settings.svg")),
+        )
+        .content(move |_, _, cx| {
+            v_flex()
+                .w(px(320.))
+                .gap_2()
+                .child(div().text_sm().child(module_label(module)))
+                .child(div().text_xs().child(module_about(module)))
+                .child(module_options(module, cx))
+        })
+}
+
 /// A row for each module, in bar order.
 fn module_list(cx: &App) -> Div {
     let store = cx.global::<SettingsStore>();
@@ -70,6 +92,7 @@ fn module_list(cx: &App) -> Div {
                 .items_center()
                 .justify_end()
                 .child(div().text_sm().child(module_label(module)))
+                .child(gear(module))
                 .child(arrow("meter-left", "\u{2191}", true, at > 0))
                 .child(arrow(
                     "meter-right",
@@ -297,24 +320,13 @@ fn module_about(module: MeterModule) -> &'static str {
 
 pub fn settings_group() -> SettingGroup {
     let s = spectrum_strings();
-    let group = SettingGroup::new()
+    SettingGroup::new()
         .title(s.title.clone())
         .description(s.about.clone())
         .item(SettingItem::new(
             s.modules.clone(),
             SettingField::render(|_window, cx: &mut App| module_list(cx)),
-        ));
-    MeterModule::ALL
-        .into_iter()
-        .fold(group, |group, module| {
-            group.item(
-                SettingItem::new(
-                    module_label(module),
-                    SettingField::render(move |_window, cx: &mut App| module_options(module, cx)),
-                )
-                .description(module_about(module)),
-            )
-        })
+        ))
         .item(
             SettingItem::new(
                 s.frame_rate.clone(),

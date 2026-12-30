@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use audio_output::SignalTap;
 use gpui::{
-    AppContext, Bounds, Context, Font, IntoElement, ParentElement, Pixels, Render, Styled,
-    Subscription, Task, Window, canvas, div,
+    AppContext, Bounds, ClickEvent, Context, EventEmitter, Font, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Point, Render, StatefulInteractiveElement, Styled, Subscription, Task,
+    Window, canvas, div,
 };
 use gpui_component::ActiveTheme;
 use spectrum::meters::Meters;
@@ -28,7 +29,7 @@ const SPECTROGRAM_POINTS: usize = 768;
 const RELEASE_SECONDS: f32 = 0.16;
 
 const SPECTROGRAM_RATE: f32 = 50.;
-const SPECTROGRAM_HISTORY: usize = 600;
+const SPECTROGRAM_HISTORY: usize = 1_600;
 const SPECTROGRAM_RANGE: (f32, f32) = (-78., -18.);
 
 /// The bar runs along the bottom edge and takes this share of the view.
@@ -43,6 +44,16 @@ pub const BAR: Block = Block {
     share: 0.17,
     max: 180.,
 };
+
+/// The bar while one module is expanded.
+pub const EXPANDED: Block = Block {
+    min: 72.,
+    share: 0.5,
+    max: 520.,
+};
+
+/// A click expanded a module or put the bar back.
+pub struct ExpandedChanged;
 
 impl Block {
     pub fn fit(&self, stack: f32, keep: f32) -> Option<f32> {
@@ -138,6 +149,9 @@ impl Feed {
 
 pub struct MetersView {
     feed: Feed,
+    /// The module that has the whole bar to itself.
+    expanded: Option<MeterModule>,
+    bounds: Bounds<Pixels>,
     modules: Vec<MeterModule>,
     options: MeterOptions,
     period: Duration,
@@ -161,6 +175,8 @@ impl MetersView {
             cx.observe_global::<SettingsStore>(|this: &mut Self, cx| this.apply_settings(cx));
         let mut view = Self {
             feed: Feed::new(),
+            expanded: None,
+            bounds: Bounds::default(),
             modules: Vec::new(),
             options: MeterOptions::default(),
             period: frame_grid::FAST,
@@ -203,9 +219,24 @@ impl MetersView {
                 tap.set_active(false);
             }
             self.heard_to = None;
-            self.feed = Feed::new();
-            self.apply_settings(cx);
         }
+    }
+
+    pub fn expanded(&self) -> Option<MeterModule> {
+        self.expanded
+    }
+
+    fn click(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.expanded = match self.expanded {
+            Some(_) => None,
+            None => paint::module_at(
+                &self.modules,
+                f32::from(self.bounds.size.width),
+                f32::from(position.x - self.bounds.origin.x),
+            ),
+        };
+        cx.emit(ExpandedChanged);
+        cx.notify();
     }
 
     fn apply_settings(&mut self, cx: &mut Context<Self>) {
@@ -233,6 +264,10 @@ impl MetersView {
         }
         if self.modules != modules || self.options != options {
             (self.modules, self.options) = (modules, options);
+            if self.expanded.is_some_and(|m| !self.modules.contains(&m)) {
+                self.expanded = None;
+                cx.emit(ExpandedChanged);
+            }
             cx.notify();
         }
     }
@@ -332,6 +367,8 @@ impl MetersView {
     }
 }
 
+impl EventEmitter<ExpandedChanged> for MetersView {}
+
 impl Drop for MetersView {
     fn drop(&mut self) {
         if let Some(tap) = self.tap.take() {
@@ -354,16 +391,28 @@ impl Render for MetersView {
         };
         let measure = cx.entity();
         let entity = cx.entity();
-        div().size_full().child(
+        let root = div()
+            .id("meters")
+            .size_full()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                this.click(event.position(), cx);
+            }));
+        root.child(
             canvas(
-                move |_: Bounds<Pixels>, _, cx| {
-                    measure.update(cx, |this, _| this.painted_at = Instant::now());
+                move |bounds: Bounds<Pixels>, _, cx| {
+                    measure.update(cx, |this, _| {
+                        this.painted_at = Instant::now();
+                        this.bounds = bounds;
+                    });
                 },
                 move |bounds, (), window, cx| {
                     entity.update(cx, |this, cx| {
                         paint::draw(
                             &this.feed,
-                            &this.modules,
+                            this.expanded
+                                .as_ref()
+                                .map_or(&this.modules[..], std::slice::from_ref),
                             this.options,
                             palette,
                             &font,

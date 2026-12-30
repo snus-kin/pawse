@@ -14,6 +14,8 @@ scope trigger (`spectrum::meters`), the tap (`audio_output`).
 
 ## Behaviour
 
+- Clicking a module gives it the whole bar at `EXPANDED`'s height; clicking again puts the bar
+  back. History is kept while the bar is hidden.
 - Modules are switched and reordered in settings; `meter_order` holds all of them left to right
   and `meter_hidden` the ones switched off, so a module keeps its place. Per-module options are
   `meter_options`. With none shown there is no bar and the loop does not run.
