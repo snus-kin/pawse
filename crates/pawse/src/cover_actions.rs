@@ -18,7 +18,9 @@ use crate::services::Services;
 /// A cover and where its full-size original can be read from.
 #[derive(Clone)]
 pub struct CoverTarget {
-    pub cover_art_id: i64,
+    /// A library cover; none for a picture that comes with its own bytes (`image`).
+    pub cover_art_id: Option<i64>,
+    pub image: Option<Arc<Vec<u8>>>,
     /// The track whose file may embed the cover.
     pub track_path: Option<String>,
     /// Names the dialog and the saved file.
@@ -29,6 +31,8 @@ pub struct CoverTarget {
 #[derive(Clone)]
 pub enum CoverSource {
     Album(i64),
+    /// The photo kept for an artist of this name.
+    ArtistPhoto(SharedString),
     Exact(CoverTarget),
 }
 
@@ -36,6 +40,19 @@ impl CoverSource {
     fn resolve(&self, cx: &App) -> Option<CoverTarget> {
         match self {
             CoverSource::Exact(target) => Some(target.clone()),
+            CoverSource::ArtistPhoto(name) => {
+                let photo = cx
+                    .global::<Services>()
+                    .library
+                    .artist_info(name)
+                    .and_then(|row| row.photo)?;
+                Some(CoverTarget {
+                    cover_art_id: None,
+                    image: Some(Arc::new(photo)),
+                    track_path: None,
+                    name: name.clone(),
+                })
+            }
             CoverSource::Album(id) => {
                 let library = &cx.global::<Services>().library;
                 let tracks = library.tracks_for_album(*id);
@@ -45,7 +62,8 @@ impl CoverSource {
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| first.title.clone());
                 Some(CoverTarget {
-                    cover_art_id: first.cover_art_id?,
+                    cover_art_id: Some(first.cover_art_id?),
+                    image: None,
                     track_path: Some(first.path.clone()),
                     name: name.into(),
                 })
@@ -86,7 +104,12 @@ pub fn cover_items(menu: PopupMenu, source: CoverSource, expand: bool) -> PopupM
 
 /// The original, or the library's own copy when the original is gone.
 fn original(target: &CoverTarget, cx: &App) -> Task<Option<Vec<u8>>> {
-    let id = target.cover_art_id;
+    if let Some(image) = &target.image {
+        return Task::ready(Some(image.to_vec()));
+    }
+    let Some(id) = target.cover_art_id else {
+        return Task::ready(None);
+    };
     let stored = FullCoverSource::of(id, cx).bytes(target.track_path.clone(), cx);
     let library = cx.global::<Services>().library.clone();
     cx.background_executor().spawn(async move {
@@ -210,36 +233,64 @@ impl Render for CoverZoom {
 pub fn expand_cover(target: CoverTarget, window: &mut Window, cx: &mut App) {
     let viewport = window.viewport_size();
     let side = (f32::from(viewport.width.min(viewport.height)) * 0.7).clamp(240., 900.);
-    let thumb = {
-        let services = cx.global::<Services>();
-        let cache = services.cover_art_cache.clone();
-        let library = services.library.clone();
-        cache
-            .borrow_mut()
-            .get_large(Some(target.cover_art_id), &library, cx)
-    };
     let title = target.name.clone();
-    let source = FullCoverSource::of(target.cover_art_id, cx);
-    let load = source.load(target.track_path.clone(), cx);
+    let (thumb, full, load) = match (&target.image, target.cover_art_id) {
+        (Some(bytes), _) => {
+            let image = sniff_image_format(bytes).and_then(|format| {
+                Image::from_bytes(format, bytes.to_vec())
+                    .to_image_data(cx.svg_renderer())
+                    .ok()
+            });
+            (None, image, None)
+        }
+        (None, Some(id)) => {
+            let services = cx.global::<Services>();
+            let cache = services.cover_art_cache.clone();
+            let library = services.library.clone();
+            let thumb = cache.borrow_mut().get_large(Some(id), &library, cx);
+            let load = FullCoverSource::of(id, cx).load(target.track_path.clone(), cx);
+            (thumb, None, Some(load))
+        }
+        (None, None) => return,
+    };
     let view = cx.new(|cx| CoverZoom {
         target,
         thumb,
-        full: None,
+        full,
         side,
-        _task: cx.spawn(async move |this: gpui::WeakEntity<CoverZoom>, cx| {
-            let loaded = load.await;
-            let _ = this.update(cx, |this, cx| {
-                this.full = loaded.map(|(image, _)| image);
-                cx.notify();
-            });
-        }),
+        _task: match load {
+            Some(load) => cx.spawn(async move |this: gpui::WeakEntity<CoverZoom>, cx| {
+                let loaded = load.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.full = loaded.map(|(image, _)| image);
+                    cx.notify();
+                });
+            }),
+            None => Task::ready(()),
+        },
     });
+    open_zoom(title, view, side, window, cx);
+}
+
+fn open_zoom(
+    title: SharedString,
+    view: gpui::Entity<CoverZoom>,
+    side: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .w(px(side + 48.))
             .title(title.clone())
             .child(view.clone())
     });
+}
+
+pub fn expand_artist_photo(name: SharedString, window: &mut Window, cx: &mut App) {
+    if let Some(target) = CoverSource::ArtistPhoto(name).resolve(cx) {
+        expand_cover(target, window, cx);
+    }
 }
 
 #[cfg(test)]

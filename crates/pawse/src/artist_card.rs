@@ -6,9 +6,10 @@ use artist_info::{ArtistFacts, Bio, Error, Kind, Lookup, Membership, Query};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, Div, Entity, FontWeight, Hsla, InteractiveElement,
-    ParentElement, RenderImage, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    div, px,
+    IntoElement, ParentElement, RenderImage, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, div, px,
 };
+use gpui_component::menu::ContextMenuExt;
 use gpui_component::{h_flex, v_flex};
 use music_library::ArtistInfoRow;
 use ui_components::cover_thumb::artist_tile;
@@ -722,6 +723,37 @@ pub fn card_header(
 ) -> Div {
     let bio = card.bio.clone();
     let title = name.clone();
+    let photo_title = name.clone();
+    let photo_tile = artist_tile(
+        card.photo.as_ref(),
+        PHOTO_SIZE,
+        PHOTO_RADIUS,
+        fallback_bg,
+        muted_fg,
+    );
+    let photo = if card.photo.is_some() {
+        div()
+            .id("artist-photo")
+            .flex_shrink_0()
+            .cursor_pointer()
+            .on_click({
+                let name = photo_title.clone();
+                move |_, window, cx| {
+                    crate::cover_actions::expand_artist_photo(name.clone(), window, cx)
+                }
+            })
+            .context_menu(move |menu, _, _| {
+                crate::cover_actions::cover_items(
+                    menu,
+                    crate::cover_actions::CoverSource::ArtistPhoto(photo_title.clone()),
+                    true,
+                )
+            })
+            .child(photo_tile)
+            .into_any_element()
+    } else {
+        photo_tile
+    };
     h_flex()
         .w_full()
         .h(px(HEADER_HEIGHT))
@@ -730,13 +762,7 @@ pub fn card_header(
         .pr_6()
         .gap_4()
         .items_start()
-        .child(artist_tile(
-            card.photo.as_ref(),
-            PHOTO_SIZE,
-            PHOTO_RADIUS,
-            fallback_bg,
-            muted_fg,
-        ))
+        .child(photo)
         .child(
             v_flex()
                 .flex_1()
