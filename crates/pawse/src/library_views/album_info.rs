@@ -439,13 +439,6 @@ impl Render for AlbumInfo {
                     ),
                 )
             })
-            .when_some(self.release_id.clone(), |column, release| {
-                column.child(super::credit_links::musicbrainz_link(
-                    ("album_musicbrainz", album_id as usize),
-                    format!("https://musicbrainz.org/release/{release}"),
-                    muted_fg,
-                ))
-            })
             .child(if self.genres_inline.is_empty() {
                 div().into_any_element()
             } else if let Some(tooltip) = self.genres_tooltip.clone() {
@@ -540,6 +533,18 @@ impl Render for AlbumInfo {
                     )
                     .when_some(save_button, |el, button| el.child(button))
                     .when_some(export_button, |el, button| el.child(button))
+                    .when_some(self.release_id.clone(), |el, release| {
+                        el.child(crate::track_list::musicbrainz_button(
+                            gpui::ElementId::NamedInteger(
+                                "album-musicbrainz".into(),
+                                album_id as u64,
+                            ),
+                            format!("https://musicbrainz.org/release/{release}"),
+                            42.,
+                            22.,
+                            cx,
+                        ))
+                    })
                     .child(play_album_button(album_id, 42., 26., cx))
                     .child(play_album_next_button(album_id, 42., 26., cx))
                     .child(add_album_to_queue_button(album_id, 42., 26., cx)),

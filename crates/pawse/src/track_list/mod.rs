@@ -10,6 +10,7 @@
 mod cache_button;
 mod edit_tags_button;
 mod like_button;
+mod musicbrainz_button;
 mod play_count;
 mod playlist_buttons;
 mod queue_button;
@@ -18,6 +19,7 @@ mod row_style;
 pub use cache_button::{move_to_local_button, save_to_cache_button};
 pub use edit_tags_button::{edit_album_tags_button, edit_tags_button};
 pub use like_button::{LIKE_ROW_GROUP, like_button};
+pub use musicbrainz_button::musicbrainz_button;
 pub use play_count::track_plays;
 pub use playlist_buttons::{add_to_playlist_button, remove_from_playlist_button};
 pub use queue_button::{
