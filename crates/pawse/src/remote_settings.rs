@@ -650,7 +650,7 @@ pub(crate) fn run_server_scan(server: RemoteServer, full: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let outcome = net_runtime::unblock(move || client.start_scan(full)).await;
         if let Err(e) = &outcome {
-            log::warn!("server scan on {} failed: {e}", server.name);
+            log::warn!("server scan on {} failed: {e:?}", server.name);
         }
         cx.update(|cx| {
             use gpui_component::WindowExt;
@@ -665,8 +665,7 @@ pub(crate) fn run_server_scan(server: RemoteServer, full: bool, cx: &mut App) {
                 };
                 window.push_notification(notification, cx);
             });
-        })
-        .ok();
+        });
     })
     .detach();
 }
