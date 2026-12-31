@@ -56,6 +56,8 @@ pub struct ScannedTrack {
     pub album_title: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
+    /// The disc's own name (`DiscSubtitle` / `TSST`).
+    pub disc_subtitle: Option<String>,
     pub year: Option<i32>,
     pub release_id: Option<String>,
     pub release_year: Option<i32>,
@@ -80,6 +82,7 @@ impl ScannedTrack {
             album_title: self.album_title,
             track_number: self.track_number,
             disc_number: self.disc_number,
+            disc_subtitle: self.disc_subtitle,
             year: self.year,
             release_id: self.release_id,
             release_year: self.release_year,
@@ -107,6 +110,8 @@ pub struct PreparedTrack {
     pub album_title: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
+    /// The disc's own name (`DiscSubtitle` / `TSST`).
+    pub disc_subtitle: Option<String>,
     pub year: Option<i32>,
     pub release_id: Option<String>,
     pub release_year: Option<i32>,

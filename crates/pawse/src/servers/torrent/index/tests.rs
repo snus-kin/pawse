@@ -211,6 +211,7 @@ fn a_track_becomes_a_song_keyed_by_its_file_with_cue_offsets() {
         album_title: Some("Album".into()),
         track_number: Some(1997),
         disc_number: Some(1),
+        disc_subtitle: None,
         year: None,
         release_id: None,
         release_year: None,
@@ -246,6 +247,7 @@ fn a_track_becomes_a_song_keyed_by_its_file_with_cue_offsets() {
     };
     let untagged = music_indexer::PreparedTrack {
         disc_number: None,
+        disc_subtitle: None,
         ..track(false, None)
     };
     assert_eq!(song(untagged, &on_disc_two).disc_number, Some(2));

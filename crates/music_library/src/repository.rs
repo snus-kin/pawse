@@ -53,6 +53,8 @@ pub trait LibraryRepository: Send + Sync {
     ) -> Result<i64>;
     fn albums(&self) -> Result<Vec<AlbumSummary>>;
     fn album_search_entries(&self) -> Result<Vec<AlbumSearchEntry>>;
+    /// Disc names by disc number, for the discs of an album that have one.
+    fn disc_subtitles(&self, album_id: i64) -> Result<std::collections::HashMap<i32, String>>;
     fn tracks_for_album(&self, album_id: i64) -> Result<Vec<Track>>;
     fn album_track_counts(&self) -> Result<HashMap<i64, i64>>;
     fn track_artists(&self, track_id: i64) -> Result<Vec<String>>;

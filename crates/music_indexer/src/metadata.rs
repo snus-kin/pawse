@@ -126,6 +126,7 @@ fn read_dsd_metadata(path: &Path, cache: Option<&CoverCache>) -> anyhow::Result<
         album_title: tags.album,
         track_number: tags.track_number,
         disc_number: tags.disc_number,
+        disc_subtitle: None,
         year: tags.year,
         release_id: None,
         release_year: None,
@@ -161,6 +162,7 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
     let mut album_title = None;
     let mut track_number = None;
     let mut disc_number = None;
+    let mut disc_subtitle = None;
     let mut year = None;
     let mut release_id = None;
     let mut release_year = None;
@@ -206,6 +208,12 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
         {
             disc_number = val.split('/').next().and_then(|s| s.parse().ok());
         }
+
+        disc_subtitle = tag
+            .get_string(&ItemKey::SetSubtitle)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
 
         year = read_year(tag);
         release_year = read_release_year(tag);
@@ -257,6 +265,7 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
         album_title,
         track_number,
         disc_number,
+        disc_subtitle,
         year,
         release_id,
         release_year,

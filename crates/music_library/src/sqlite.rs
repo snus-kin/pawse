@@ -2172,7 +2172,8 @@ impl LibraryRepository for SqliteLibrary {
                     start_offset_ms = ?8,
                     bitrate = ?10,
                     release_id = ?11,
-                    release_year = ?12
+                    release_year = ?12,
+                    disc_subtitle = ?13
                 WHERE id = ?9"#,
                 rusqlite::params![
                     title,
@@ -2187,6 +2188,7 @@ impl LibraryRepository for SqliteLibrary {
                     track.bitrate,
                     release_id_key(track.release_id.as_deref()),
                     track.release_year,
+                    track.disc_subtitle,
                 ],
             )?;
             id
@@ -2222,8 +2224,8 @@ impl LibraryRepository for SqliteLibrary {
             )?;
             tx.execute(
                 r#"INSERT INTO tracks
-                    (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, release_id, release_year)
-                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"#,
+                    (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, release_id, release_year, disc_subtitle)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"#,
                 rusqlite::params![
                     item_id,
                     track.path,
@@ -2238,6 +2240,7 @@ impl LibraryRepository for SqliteLibrary {
                     track.bitrate,
                     release_id_key(track.release_id.as_deref()),
                     track.release_year,
+                    track.disc_subtitle,
                 ],
             )?;
             item_id
@@ -2385,6 +2388,17 @@ impl LibraryRepository for SqliteLibrary {
             });
         }
         Ok(entries)
+    }
+
+    fn disc_subtitles(&self, album_id: i64) -> Result<HashMap<i32, String>> {
+        let conn = self.conn.lock().unwrap();
+        // MIN: one stable pick when a disc's tracks disagree.
+        let mut stmt = conn.prepare_cached(
+            "SELECT disc_number, MIN(disc_subtitle) FROM tracks \
+             WHERE album_id = ?1 AND disc_subtitle IS NOT NULL GROUP BY disc_number",
+        )?;
+        let rows = stmt.query_map([album_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     fn tracks_for_album(&self, album_id: i64) -> Result<Vec<Track>> {
@@ -5585,6 +5599,7 @@ impl ScanSession {
                             .collect(),
                         track_number: row.get(7)?,
                         disc_number: row.get(8)?,
+                        disc_subtitle: None,
                         year: row.get(9)?,
                         release_id: row.get(19)?,
                         release_year: None,
@@ -5833,8 +5848,8 @@ impl ScanSession {
         // failing the statement.
         let inserted = self.conn.execute(
             r#"INSERT OR IGNORE INTO tracks
-                (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, is_cue, release_id, release_year, label)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
+                (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, is_cue, release_id, release_year, label, disc_subtitle)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"#,
             rusqlite::params![
                 item_id,
                 track.path,
@@ -5851,6 +5866,7 @@ impl ScanSession {
                 release_id_key(track.release_id.as_deref()),
                 track.release_year,
                 track.label,
+                track.disc_subtitle,
             ],
         )?;
         // A duplicate was ignored: bail before linking artists, otherwise

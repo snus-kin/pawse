@@ -159,6 +159,7 @@ pub fn process_cue_file(cue_path: &Path) -> anyhow::Result<Vec<ScannedTrack>> {
             album_title: album_title.clone(),
             track_number,
             disc_number,
+            disc_subtitle: None,
             year,
             release_id: None,
             release_year: None,

@@ -795,6 +795,10 @@ impl LibraryService {
         self.repo.albums().unwrap_or_default()
     }
 
+    pub fn disc_subtitles(&self, album_id: i64) -> HashMap<i32, String> {
+        self.repo.disc_subtitles(album_id).unwrap_or_default()
+    }
+
     pub fn tracks_for_album(&self, album_id: i64) -> Vec<music_library::Track> {
         self.repo.tracks_for_album(album_id).unwrap_or_default()
     }
@@ -2244,6 +2248,7 @@ fn reindex_one(repo: &dyn LibraryRepository, track_id: i64, path: &Path) -> anyh
         artist_names,
         track_number: scanned.track_number,
         disc_number: disc_number(scanned.disc_number, &scanned.path),
+        disc_subtitle: scanned.disc_subtitle.clone(),
         year: scanned.year,
         release_id: scanned.release_id.clone(),
         release_year: scanned.release_year,
@@ -2502,6 +2507,7 @@ fn to_scan_track(track: PreparedTrack) -> ScanTrack {
         album_artist_names: clean_artist_names(track.album_artist_names),
         track_number: track.track_number,
         disc_number: disc_number(track.disc_number, &track.path),
+        disc_subtitle: track.disc_subtitle,
         year: track.year,
         release_id: track.release_id,
         release_year: track.release_year,
@@ -2730,6 +2736,7 @@ mod tests {
                     album_artist_names: vec!["Band".into()],
                     track_number: Some(1),
                     disc_number: Some(1),
+                    disc_subtitle: None,
                     year: Some(1999),
                     release_id: None,
                     release_year: None,
@@ -3823,6 +3830,7 @@ mod tests {
             album_title: Some("Record".into()),
             track_number: Some(1),
             disc_number: Some(1),
+            disc_subtitle: None,
             year: Some(2020),
             release_id: None,
             release_year: None,
@@ -4091,6 +4099,7 @@ mod tests {
                     artist_names: vec!["Guest".into()],
                     track_number: Some(1),
                     disc_number: Some(1),
+                    disc_subtitle: None,
                     ..Default::default()
                 },
                 Some(album),
@@ -4254,6 +4263,7 @@ mod tests {
                     album_title: Some(album_title.into()),
                     track_number: Some(1),
                     disc_number: Some(1),
+                    disc_subtitle: None,
                     ..Default::default()
                 },
                 Some(album),

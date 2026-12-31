@@ -75,6 +75,7 @@ impl TrackRow {
 
 pub struct TracksView {
     tracks_all: Vec<Rc<music_library::Track>>,
+    disc_subtitles: HashMap<i32, String>,
     credits: HashMap<i64, SharedString>,
     haystacks: Vec<String>,
     row_data: Vec<TrackRow>,
@@ -107,6 +108,7 @@ impl TracksView {
             .into_iter()
             .map(Rc::new)
             .collect();
+        let disc_subtitles = services.library.disc_subtitles(album.id);
         let credits = guest_credits(&services.library, &tracks_all, None);
         let haystacks = build_haystacks(&tracks_all, &credits);
         let row_data: Vec<_> = tracks_all
@@ -114,7 +116,8 @@ impl TracksView {
             .enumerate()
             .map(|(ix, t)| TrackRow::from_track(t, ix, &credits))
             .collect();
-        let (items, item_sizes_vec) = Self::build_items(&row_data, tr(), header_height);
+        let (items, item_sizes_vec) =
+            Self::build_items(&row_data, &disc_subtitles, tr(), header_height);
 
         let item_sizes = Rc::new(item_sizes_vec);
         let engine_event_bus = services.engine_event_bus.clone();
@@ -239,6 +242,7 @@ impl TracksView {
 
         Self {
             tracks_all,
+            disc_subtitles,
             credits,
             haystacks,
             row_data,
@@ -262,13 +266,19 @@ impl TracksView {
     }
 
     fn rebuild_items(&mut self) {
-        let (items, item_sizes_vec) = Self::build_items(&self.row_data, tr(), self.header_height);
+        let (items, item_sizes_vec) = Self::build_items(
+            &self.row_data,
+            &self.disc_subtitles,
+            tr(),
+            self.header_height,
+        );
         self.items = items;
         self.item_sizes = Rc::new(item_sizes_vec);
     }
 
     fn build_items(
         rows: &[TrackRow],
+        subtitles: &HashMap<i32, String>,
         strings: &ui_resources::i18n::Strings,
         header: Pixels,
     ) -> (Vec<TrackItem>, Vec<Size<Pixels>>) {
@@ -288,7 +298,12 @@ impl TracksView {
                     let gap = current_disc != 0;
                     current_disc = row.disc_number;
                     items.push(TrackItem::DiscHeader(
-                        strings.disc(current_disc as u32).into(),
+                        match subtitles.get(&current_disc) {
+                            Some(name) => {
+                                format!("{} - {name}", strings.disc(current_disc as u32)).into()
+                            }
+                            None => strings.disc(current_disc as u32).into(),
+                        },
                         gap,
                         current_disc,
                     ));

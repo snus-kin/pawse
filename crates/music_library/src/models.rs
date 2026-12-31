@@ -331,6 +331,8 @@ pub struct NewTrack {
     pub artist_names: Vec<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
+    /// The disc's own name (`DiscSubtitle` / `TSST`).
+    pub disc_subtitle: Option<String>,
     pub year: Option<i32>,
     pub release_id: Option<String>,
     pub release_year: Option<i32>,
@@ -428,6 +430,8 @@ pub struct ScanTrack {
     pub album_artist_names: Vec<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
+    /// The disc's own name (`DiscSubtitle` / `TSST`).
+    pub disc_subtitle: Option<String>,
     pub year: Option<i32>,
     pub release_id: Option<String>,
     pub release_year: Option<i32>,

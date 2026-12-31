@@ -613,4 +613,10 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         CREATE INDEX idx_album_labels_label ON album_labels(label);
         "#,
     ),
+    (
+        24,
+        r#"
+        ALTER TABLE tracks ADD COLUMN disc_subtitle TEXT;
+        "#,
+    ),
 ];
