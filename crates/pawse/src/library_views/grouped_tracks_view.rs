@@ -156,6 +156,10 @@ enum Scope {
         desc: bool,
         sound: Option<SoundGenres<'static>>,
     },
+    /// A record label's albums, laid out like a genre's.
+    Label {
+        name: String,
+    },
 }
 
 impl Scope {
@@ -168,12 +172,13 @@ impl Scope {
                 desc,
                 sound,
             } => library.tracks_by_genre(key, *sort, *desc, sound.as_ref()),
+            Scope::Label { name } => library.tracks_by_label(name),
         };
         tracks.into_iter().map(Rc::new).collect()
     }
 
     fn is_genre(&self) -> bool {
-        matches!(self, Scope::Genre { .. })
+        matches!(self, Scope::Genre { .. } | Scope::Label { .. })
     }
 
     fn wants_card(&self) -> bool {
@@ -192,7 +197,7 @@ impl Scope {
                 ..
             } => guest_credits(library, tracks, Some(title)),
             Scope::Artist { .. } => HashMap::new(),
-            Scope::Genre { .. } => guest_credits(library, tracks, None),
+            Scope::Genre { .. } | Scope::Label { .. } => guest_credits(library, tracks, None),
         }
     }
 }
@@ -245,6 +250,13 @@ impl GroupedTracksView {
             grouping,
         };
         Self::new(scope, artist.name.clone().into(), cx)
+    }
+
+    pub fn label(label: &music_library::LabelSummary, cx: &mut Context<Self>) -> Self {
+        let scope = Scope::Label {
+            name: label.name.clone(),
+        };
+        Self::new(scope, label.name.clone().into(), cx)
     }
 
     pub fn genre(
@@ -806,7 +818,7 @@ impl GroupedTracksView {
     fn empty_message(&self) -> SharedString {
         match self.scope {
             Scope::Artist { .. } => tr().no_tracks_for_artist.clone(),
-            Scope::Genre { .. } => tr().no_tracks_for_genre.clone(),
+            Scope::Genre { .. } | Scope::Label { .. } => tr().no_tracks_for_genre.clone(),
         }
     }
 }
@@ -1557,7 +1569,7 @@ fn page_header(
         .child(title);
     match &view.scope {
         Scope::Artist { id, .. } => artist_header_controls(row, view, *id, muted_fg, cx),
-        Scope::Genre { .. } => row,
+        Scope::Genre { .. } | Scope::Label { .. } => row,
     }
     .into_any_element()
 }

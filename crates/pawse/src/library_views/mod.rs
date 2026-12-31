@@ -10,6 +10,7 @@ pub mod genres_view;
 pub mod grouped_tracks_view;
 mod home_view;
 pub mod item_menu;
+pub mod labels_view;
 pub mod library_view;
 pub mod liked_view;
 mod playlist_export;

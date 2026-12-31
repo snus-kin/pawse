@@ -15,7 +15,7 @@ pub use genres::normalize_genres;
 pub use models::{
     Album, AlbumInfoRow, AlbumSearchEntry, AlbumSummary, Artist, ArtistGrouping, ArtistInfoRow,
     ArtistOverride, ArtistSummary, ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges,
-    GenreSort, GenreSummary, LocalFolder, NewTrack, PlayStats, PlayTally, Playlist,
+    GenreSort, GenreSummary, LabelSummary, LocalFolder, NewTrack, PlayStats, PlayTally, Playlist,
     PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
     RemoteSyncReport, ScanLyrics, ScanTrack, ServerGain, SoundGenres, SourceSummary,
     StoredLoudness, StoredLyrics, Track, TrackActivity, TrackAnalysis, TrackListing, lyrics_source,
@@ -7255,6 +7255,38 @@ mod tests {
         );
         let found = lib.album_search_entries().unwrap();
         assert!(found.iter().any(|e| e.haystack.contains("Warp")));
+    }
+
+    #[test]
+    fn labels_list_their_tracks_and_a_label_page_holds_only_its_albums() {
+        let (lib, _path) = create_test_db();
+        let track = |n: u32, album: &str, label: Option<&str>| {
+            let mut t = scan_track(&format!("/m/{n}.flac"), &format!("T{n}"));
+            t.album_title = Some(album.into());
+            t.track_number = Some(n);
+            t.label = label.map(Into::into);
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track(1, "One", Some("Warp")),
+                track(2, "One", Some("Warp")),
+                track(3, "Two", Some("Factory")),
+                track(4, "Three", None),
+            ],
+        );
+        lib.resolve_album_years().unwrap();
+        assert!(lib.has_labels().unwrap());
+        let labels = lib.labels().unwrap();
+        let listed: Vec<_> = labels
+            .iter()
+            .map(|l| (l.name.as_str(), l.track_count))
+            .collect();
+        assert_eq!(listed, [("Factory", 1), ("Warp", 2)]);
+        let warp = lib.tracks_by_label("Warp").unwrap();
+        assert_eq!(warp.len(), 2);
+        assert!(lib.tracks_by_label("Nope").unwrap().is_empty());
     }
 
     #[test]

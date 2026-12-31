@@ -1217,6 +1217,18 @@ impl LibraryService {
         self.repo.album_title(album_id).ok().flatten()
     }
 
+    pub fn labels(&self) -> Vec<music_library::LabelSummary> {
+        self.repo.labels().unwrap_or_default()
+    }
+
+    pub fn has_labels(&self) -> bool {
+        self.repo.has_labels().unwrap_or(false)
+    }
+
+    pub fn tracks_by_label(&self, label: &str) -> Vec<music_library::Track> {
+        self.repo.tracks_by_label(label).unwrap_or_default()
+    }
+
     /// The MusicBrainz release the album is tagged with, if any.
     pub fn album_release_id(&self, album_id: i64) -> Option<String> {
         self.repo.album_release_id(album_id).ok().flatten()

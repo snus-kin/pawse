@@ -9,6 +9,7 @@ use crate::library_views::artists_view::{ArtistSelectedEvent, ArtistsView};
 use crate::library_views::genres_view::{GenreSelectedEvent, GenresView};
 use crate::library_views::grouped_tracks_view::GroupedTracksView;
 use crate::library_views::home_view::HomeView;
+use crate::library_views::labels_view::{LabelSelectedEvent, LabelsView};
 use crate::library_views::liked_view::LikedView;
 use crate::library_views::playlist_tracks_view::PlaylistTracksView;
 use crate::library_views::playlists_view::{
@@ -35,6 +36,7 @@ pub enum LibraryRootTab {
     Albums,
     Artists,
     Genres,
+    Labels,
     Liked,
     Playlists,
 }
@@ -45,6 +47,7 @@ pub enum NavKey {
     Album(i64),
     Artist(i64, ArtistGrouping),
     Genre(music_library::GenreSummary),
+    Label(String),
     Playlist(i64),
     AllTracks,
 }
@@ -67,6 +70,11 @@ enum NavEntry {
         view: Entity<GroupedTracksView>,
         _subs: [Subscription; 2],
     },
+    LabelTracks {
+        name: String,
+        view: Entity<GroupedTracksView>,
+        _subs: [Subscription; 2],
+    },
     PlaylistTracks {
         playlist_id: Option<i64>,
         view: Entity<PlaylistTracksView>,
@@ -79,6 +87,7 @@ fn same_page(a: &NavKey, b: &NavKey) -> bool {
         (NavKey::Album(a), NavKey::Album(b)) | (NavKey::Playlist(a), NavKey::Playlist(b)) => a == b,
         (NavKey::Artist(a, ga), NavKey::Artist(b, gb)) => a == b && ga == gb,
         (NavKey::Genre(a), NavKey::Genre(b)) => a.key == b.key,
+        (NavKey::Label(a), NavKey::Label(b)) => a == b,
         (NavKey::AllTracks, NavKey::AllTracks) => true,
         _ => false,
     }
@@ -95,6 +104,7 @@ impl NavEntry {
                 ..
             } => NavKey::Artist(*artist_id, *grouping),
             NavEntry::GenreTracks { genre, .. } => NavKey::Genre(genre.clone()),
+            NavEntry::LabelTracks { name, .. } => NavKey::Label(name.clone()),
             NavEntry::PlaylistTracks {
                 playlist_id: Some(id),
                 ..
@@ -131,8 +141,12 @@ impl OptionalTabs {
             }
             NavKey::Root(LibraryRootTab::Genres) | NavKey::Genre(_) => self.genres,
             NavKey::Root(
-                LibraryRootTab::Home | LibraryRootTab::Albums | LibraryRootTab::Artists,
+                LibraryRootTab::Home
+                | LibraryRootTab::Albums
+                | LibraryRootTab::Artists
+                | LibraryRootTab::Labels,
             )
+            | NavKey::Label(_)
             | NavKey::Album(_)
             | NavKey::Artist(..) => true,
         }
@@ -151,6 +165,8 @@ pub struct LibraryView {
     albums_view: Entity<AlbumsView>,
     artists_view: Entity<ArtistsView>,
     genres: Option<GenresRoot>,
+    labels_view: Entity<LabelsView>,
+    _label_subscriptions: [Subscription; 2],
     liked_view: Entity<LikedView>,
     playlists_view: Entity<PlaylistsView>,
     _album_subscription: Subscription,
@@ -176,6 +192,15 @@ impl LibraryView {
             }),
         ];
         let artists_view = cx.new(|cx| ArtistsView::new(window, cx));
+        let labels_view = cx.new(LabelsView::new);
+        let label_subscriptions = [
+            cx.subscribe(&labels_view, |this, _, event: &LabelSelectedEvent, cx| {
+                this.show_label_tracks(event.label.clone(), cx);
+            }),
+            cx.subscribe(&labels_view, |_, _, _: &OpenLibrarySettings, cx| {
+                cx.emit(LibraryViewEvent::OpenLibrarySettings);
+            }),
+        ];
         let liked_view = cx.new(|cx| LikedView::new(window, cx));
         let playlists_view = cx.new(|cx| PlaylistsView::new(window, cx));
 
@@ -239,6 +264,8 @@ impl LibraryView {
             albums_view,
             artists_view,
             genres: None,
+            labels_view,
+            _label_subscriptions: label_subscriptions,
             liked_view,
             playlists_view,
             _album_subscription: album_subscription,
@@ -318,6 +345,9 @@ impl LibraryView {
                     genres.view.update(cx, |v, cx| v.set_filter(query, cx));
                 }
             }
+            Some(NavEntry::Root(LibraryRootTab::Labels)) => {
+                self.labels_view.update(cx, |v, cx| v.set_filter(query, cx));
+            }
             Some(NavEntry::Root(LibraryRootTab::Liked)) => {
                 self.liked_view.update(cx, |v, cx| v.set_filter(query, cx));
             }
@@ -328,7 +358,11 @@ impl LibraryView {
             Some(NavEntry::AlbumTracks { view, .. }) => {
                 view.update(cx, |v, cx| v.set_filter(query, cx));
             }
-            Some(NavEntry::ArtistTracks { view, .. } | NavEntry::GenreTracks { view, .. }) => {
+            Some(
+                NavEntry::ArtistTracks { view, .. }
+                | NavEntry::GenreTracks { view, .. }
+                | NavEntry::LabelTracks { view, .. },
+            ) => {
                 view.update(cx, |v, cx| v.set_filter(query, cx));
             }
             Some(NavEntry::PlaylistTracks { view, .. }) => {
@@ -369,6 +403,11 @@ impl LibraryView {
                     }
                 }
                 NavKey::Genre(genre) => self.show_genre_tracks(genre.clone(), cx),
+                NavKey::Label(name) => {
+                    if let Some(label) = library.labels().into_iter().find(|l| &l.name == name) {
+                        self.show_label_tracks(label, cx);
+                    }
+                }
                 NavKey::Playlist(id) => {
                     if let Some(playlist) = library.playlists().into_iter().find(|p| p.id == *id) {
                         self.show_playlist_tracks(playlist, window, cx);
@@ -462,6 +501,18 @@ impl LibraryView {
         let subs = Self::grouped_tracks_subscriptions(&view, cx);
         self.push_entry(NavEntry::GenreTracks {
             genre,
+            view,
+            _subs: subs,
+        });
+        cx.emit(LibraryViewEvent::StateChanged);
+        cx.notify();
+    }
+
+    fn show_label_tracks(&mut self, label: music_library::LabelSummary, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| GroupedTracksView::label(&label, cx));
+        let subs = Self::grouped_tracks_subscriptions(&view, cx);
+        self.push_entry(NavEntry::LabelTracks {
+            name: label.name,
             view,
             _subs: subs,
         });
@@ -579,6 +630,9 @@ impl Render for LibraryView {
                 Some(genres) => v_flex().size_full().child(genres.view.clone()),
                 None => v_flex().size_full(),
             },
+            Some(NavEntry::Root(LibraryRootTab::Labels)) => {
+                v_flex().size_full().child(self.labels_view.clone())
+            }
             Some(NavEntry::Root(LibraryRootTab::Liked)) => {
                 v_flex().size_full().child(self.liked_view.clone())
             }
@@ -586,9 +640,11 @@ impl Render for LibraryView {
                 v_flex().size_full().child(self.playlists_view.clone())
             }
             Some(NavEntry::AlbumTracks { view, .. }) => v_flex().size_full().child(view.clone()),
-            Some(NavEntry::ArtistTracks { view, .. } | NavEntry::GenreTracks { view, .. }) => {
-                v_flex().size_full().child(view.clone())
-            }
+            Some(
+                NavEntry::ArtistTracks { view, .. }
+                | NavEntry::GenreTracks { view, .. }
+                | NavEntry::LabelTracks { view, .. },
+            ) => v_flex().size_full().child(view.clone()),
             Some(NavEntry::PlaylistTracks { view, .. }) => v_flex().size_full().child(view.clone()),
             None => v_flex().size_full(),
         })

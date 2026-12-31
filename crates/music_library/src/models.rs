@@ -82,6 +82,15 @@ pub enum ArtistOverride {
     Merge(String),
 }
 
+/// A record label and what it holds, for the Labels tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelSummary {
+    pub name: String,
+    pub track_count: i64,
+    /// Cover art of some of its albums, for a thumbnail.
+    pub cover_ids: Vec<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSummary {
     pub id: i64,

@@ -135,6 +135,10 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
     let liked_enabled = settings.liked_enabled();
     let playlists_enabled = settings.playlists_enabled();
     let genres_enabled = settings.genres_enabled();
+    let has_labels = cx
+        .global::<crate::services::Services>()
+        .library
+        .has_labels();
     let view_menu = state
         .view_menu_tab
         .filter(|_| !cover_mode)
@@ -176,6 +180,17 @@ fn render_header(state: HeaderState, parts: &HeaderParts, cx: &mut Context<MainV
                 scale,
                 cx,
             ))
+            .when(has_labels, |d| {
+                d.child(tab_icon_button(
+                    "tab_labels",
+                    "icons/s1-labels.svg",
+                    active_tab == Some(LibraryRootTab::Labels),
+                    LibraryRootTab::Labels,
+                    colors,
+                    scale,
+                    cx,
+                ))
+            })
             .when(genres_enabled, |d| {
                 d.child(tab_icon_button(
                     "tab_genres",
@@ -378,6 +393,7 @@ fn tab_icon_button(
                 LibraryRootTab::Albums => tr().tab_albums.clone(),
                 LibraryRootTab::Artists => tr().tab_artists.clone(),
                 LibraryRootTab::Genres => tr().tab_genres.clone(),
+                LibraryRootTab::Labels => tr().tab_labels.clone(),
                 LibraryRootTab::Liked => tr().tab_liked.clone(),
                 LibraryRootTab::Playlists => tr().tab_playlists.clone(),
             };

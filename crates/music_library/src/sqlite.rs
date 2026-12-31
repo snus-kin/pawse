@@ -3065,6 +3065,71 @@ impl LibraryRepository for SqliteLibrary {
             .map_err(LibraryError::Database)
     }
 
+    fn labels(&self) -> Result<Vec<crate::LabelSummary>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT a.label, COUNT(t.id) FROM albums a \
+             LEFT JOIN tracks t ON t.album_id = a.id \
+             WHERE a.label IS NOT NULL AND a.label <> '' \
+             GROUP BY a.label ORDER BY a.label COLLATE NOCASE",
+        )?;
+        let mut labels: Vec<crate::LabelSummary> = stmt
+            .query_map([], |row| {
+                Ok(crate::LabelSummary {
+                    name: row.get(0)?,
+                    track_count: row.get(1)?,
+                    cover_ids: Vec::new(),
+                })
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut covers = conn.prepare_cached(
+            "SELECT label, cover_art_id FROM albums \
+             WHERE label IS NOT NULL AND label <> '' AND cover_art_id IS NOT NULL \
+             ORDER BY label, id",
+        )?;
+        let mut by_label: HashMap<String, Vec<i64>> = HashMap::new();
+        for row in covers.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })? {
+            let (label, cover) = row?;
+            let ids = by_label.entry(label).or_default();
+            if ids.len() < 4 {
+                ids.push(cover);
+            }
+        }
+        for label in &mut labels {
+            label.cover_ids = by_label.remove(&label.name).unwrap_or_default();
+        }
+        Ok(labels)
+    }
+
+    fn has_labels(&self) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM albums WHERE label IS NOT NULL AND label <> '')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(LibraryError::Database)
+    }
+
+    fn tracks_by_label(&self, label: &str) -> Result<Vec<Track>> {
+        let conn = self.conn.lock().unwrap();
+        let sql = format!(
+            "SELECT {TRACK_COLUMNS_T} FROM tracks t \
+             JOIN albums al ON al.id = t.album_id \
+             LEFT JOIN album_artists aa ON aa.album_id = al.id AND aa.position = 0 \
+             LEFT JOIN artists art ON art.id = aa.artist_id \
+             WHERE al.label = ?1 \
+             ORDER BY art.sort_name COLLATE NOCASE, COALESCE(al.year, 0), al.title COLLATE NOCASE, \
+                      t.album_id, t.disc_number, t.track_number, t.title",
+        );
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map([label], map_track_row)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(LibraryError::Database)
+    }
+
     fn album_release_id(&self, album_id: i64) -> Result<Option<String>> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(

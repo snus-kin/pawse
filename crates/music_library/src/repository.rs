@@ -114,6 +114,11 @@ pub trait LibraryRepository: Send + Sync {
     /// The combined credits that were folded into this artist.
     fn artist_split_credits(&self, artist_id: i64) -> Result<Vec<String>>;
     fn album_artist_known(&self, album_id: i64) -> Result<bool>;
+    /// Record labels in name order, with their track counts.
+    fn labels(&self) -> Result<Vec<crate::LabelSummary>>;
+    fn has_labels(&self) -> Result<bool>;
+    /// The tracks of the albums with this label, grouped by album.
+    fn tracks_by_label(&self, label: &str) -> Result<Vec<Track>>;
     /// The MusicBrainz release the album's tracks are tagged with, if any.
     fn album_release_id(&self, album_id: i64) -> Result<Option<String>>;
     fn artists(&self, grouping: ArtistGrouping) -> Result<Vec<ArtistSummary>>;
