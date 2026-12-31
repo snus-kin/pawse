@@ -451,6 +451,22 @@ impl AlbumsSort {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum LabelsSort {
+    #[default]
+    Name,
+    Albums,
+}
+
+impl LabelsSort {
+    pub const ALL: [LabelsSort; 2] = [LabelsSort::Name, LabelsSort::Albums];
+
+    pub fn default_desc(self) -> bool {
+        self != LabelsSort::Name
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum ArtistsSort {
     #[default]
     Name,
@@ -824,6 +840,10 @@ pub struct UserSettings {
     #[serde(default)]
     pub labels_hide_single: bool,
     #[serde(default)]
+    pub labels_sort: LabelsSort,
+    #[serde(default)]
+    pub labels_sort_desc: bool,
+    #[serde(default)]
     pub artists_picture: ArtistPicture,
     #[serde(default = "default_list_layout")]
     pub artists_layout: LibraryLayout,
@@ -967,6 +987,8 @@ impl Default for UserSettings {
             artists_sort_desc: false,
             artists_grouped: false,
             labels_hide_single: false,
+            labels_sort: LabelsSort::default(),
+            labels_sort_desc: false,
             artists_picture: ArtistPicture::default(),
             artists_layout: LibraryLayout::List,
             auto_update: true,
@@ -2350,6 +2372,16 @@ impl SettingsStore {
 
     pub fn set_artists_grouped(&mut self, grouped: bool) -> anyhow::Result<()> {
         self.settings.artists_grouped = grouped;
+        self.save()
+    }
+
+    pub fn labels_sort(&self) -> (LabelsSort, bool) {
+        (self.settings.labels_sort, self.settings.labels_sort_desc)
+    }
+
+    pub fn set_labels_sort(&mut self, sort: LabelsSort, desc: bool) -> anyhow::Result<()> {
+        self.settings.labels_sort = sort;
+        self.settings.labels_sort_desc = desc;
         self.save()
     }
 

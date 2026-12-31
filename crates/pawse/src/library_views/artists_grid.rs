@@ -150,17 +150,20 @@ fn tile_picture(
             p.muted_fg,
         );
     }
-    let covers = &row.tile_covers;
-    let f = flow(p.cover_size, covers.len());
+    flow_picture(&row.tile_covers, p.cover_size, p.muted, p.muted_fg, cache)
+}
+
+/// Up to three covers fanned out like the artists' tiles.
+pub(super) fn flow_picture(
+    covers: &[i64],
+    cover_size: f32,
+    muted: Hsla,
+    muted_fg: Hsla,
+    cache: &mut CoverArtCache,
+) -> AnyElement {
+    let f = flow(cover_size, covers.len());
     let mut layer = |id: i64, left: f32, top: f32, size: f32, opacity: f32| {
-        flow_layer(
-            cache.peek_large(Some(id)),
-            left,
-            top,
-            size,
-            opacity,
-            p.muted,
-        )
+        flow_layer(cache.peek_large(Some(id)), left, top, size, opacity, muted)
     };
     let right = covers
         .get(2)
@@ -173,13 +176,13 @@ fn tile_picture(
         None => div()
             .absolute()
             .left(px(f.front_left))
-            .child(cover_tile(None, f.front, TILE_RADIUS, p.muted, p.muted_fg))
+            .child(cover_tile(None, f.front, TILE_RADIUS, muted, muted_fg))
             .into_any_element(),
     };
     div()
         .relative()
         .flex_shrink_0()
-        .w(px(p.cover_size))
+        .w(px(cover_size))
         .h(px(f.front))
         .children(right)
         .children(left)

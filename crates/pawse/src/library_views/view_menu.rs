@@ -16,8 +16,8 @@ use ui_resources::i18n::view_menu_strings;
 
 use crate::cover_backdrop::{popover_bg, veil_factor};
 use crate::settings_store::{
-    AlbumsArtistDisplay, AlbumsSort, ArtistPicture, ArtistsSort, LibraryLayout, SettingsStore,
-    notify_save_error,
+    AlbumsArtistDisplay, AlbumsSort, ArtistPicture, ArtistsSort, LabelsSort, LibraryLayout,
+    SettingsStore, notify_save_error,
 };
 use crate::theme_colors::Colors;
 
@@ -190,13 +190,23 @@ fn labels_menu(
     settings: &SettingsStore,
     colors: MenuColors,
 ) -> Stateful<Div> {
-    content.child(switch_row(
-        "labels-hide-single",
-        view_menu_strings().hide_single_labels.clone(),
-        settings.labels_hide_single(),
-        colors,
-        SettingsStore::set_labels_hide_single,
-    ))
+    let s = view_menu_strings();
+    let (current, desc) = settings.labels_sort();
+    content
+        .child(section_label(s.sort_by.clone(), colors))
+        .children(
+            LabelsSort::ALL
+                .into_iter()
+                .map(|sort| label_sort_row(sort, current, desc, colors)),
+        )
+        .child(separator(colors))
+        .child(switch_row(
+            "labels-hide-single",
+            view_menu_strings().hide_single_labels.clone(),
+            settings.labels_hide_single(),
+            colors,
+            SettingsStore::set_labels_hide_single,
+        ))
 }
 
 fn genre_menu(
@@ -451,6 +461,29 @@ fn artist_sort_row(
     sort_row(id, label.clone(), hint.clone(), active, colors, move |cx| {
         let next_desc = if active { !desc } else { sort.default_desc() };
         save(cx, |s| s.set_artists_sort(sort, next_desc));
+    })
+}
+
+fn label_sort_row(
+    sort: LabelsSort,
+    current: LabelsSort,
+    desc: bool,
+    colors: MenuColors,
+) -> impl IntoElement {
+    let s = view_menu_strings();
+    let (id, label, hints) = match sort {
+        LabelsSort::Name => ("labels-sort-name", &s.name, (&s.a_to_z, &s.z_to_a)),
+        LabelsSort::Albums => (
+            "labels-sort-albums",
+            &s.album_count,
+            (&s.fewest_first, &s.most_first),
+        ),
+    };
+    let active = sort == current;
+    let hint = if desc { hints.1 } else { hints.0 };
+    sort_row(id, label.clone(), hint.clone(), active, colors, move |cx| {
+        let next_desc = if active { !desc } else { sort.default_desc() };
+        save(cx, |s| s.set_labels_sort(sort, next_desc));
     })
 }
 

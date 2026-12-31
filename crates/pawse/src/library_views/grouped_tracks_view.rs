@@ -141,6 +141,8 @@ struct ReleaseLayout<'a> {
     release_kinds: &'a HashMap<String, String>,
     /// Various Artists: sections are years, not release types.
     by_year: bool,
+    /// A label's page: one run of albums, no headings.
+    flat: bool,
 }
 
 const RELEASE_HEADER_HEIGHT: f32 = 44.;
@@ -339,7 +341,8 @@ impl GroupedTracksView {
                 show_full: false,
                 grid,
                 release_kinds: &HashMap::new(),
-                by_year: music_library::album_artists::is_various(&title) || scope.is_label(),
+                by_year: music_library::album_artists::is_various(&title),
+                flat: scope.is_label(),
             }),
         );
 
@@ -545,7 +548,8 @@ impl GroupedTracksView {
             show_full: self.show_full_albums,
             grid: self.grid,
             release_kinds: &self.release_kinds,
-            by_year: music_library::album_artists::is_various(&self.title) || self.scope.is_label(),
+            by_year: music_library::album_artists::is_various(&self.title),
+            flat: self.scope.is_label(),
         });
         let (items, sizes) = Self::build_items(&self.groups, tr(), header, release);
         self.items = items;
@@ -610,8 +614,18 @@ impl GroupedTracksView {
             grid,
             release_kinds,
             by_year,
+            flat,
         }) = release
         {
+            if flat {
+                let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
+                let all: Vec<usize> = (0..groups.len()).collect();
+                for row in all.chunks(grid.columns) {
+                    items.push(ItemKind::Strip(row.to_vec()));
+                    sizes.push(size(px(300.), px(strip)));
+                }
+                return (items, sizes);
+            }
             if by_year {
                 let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
                 let mut years: Vec<(Option<&SharedString>, Vec<usize>)> = Vec::new();
@@ -1728,8 +1742,9 @@ fn release_strip(
         };
         let target = MenuTarget::Album(album_id);
         let year: SharedString = match (&group.artist, &group.year_label, &group.with) {
-            // A label's page has years as headings, so the caption names the artist.
-            (Some((_, artist)), _, _) => artist.clone(),
+            // A label's page has no headings, so the caption names artist and year.
+            (Some((_, artist)), Some(year), _) => format!("{artist} \u{00b7} {year}").into(),
+            (Some((_, artist)), None, _) => artist.clone(),
             (None, Some(year), Some(with)) => format!("{year} \u{00b7} {with}").into(),
             (None, Some(only), None) | (None, None, Some(only)) => only.clone(),
             (None, None, None) => SharedString::default(),

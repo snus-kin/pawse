@@ -1,8 +1,7 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::{
-    Context, EventEmitter, Image, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
+    Context, EventEmitter, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
     SharedString, Size, StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
 };
 use gpui_component::{
@@ -11,17 +10,17 @@ use gpui_component::{
     v_flex, v_virtual_list,
 };
 use nucleo_matcher::{Config, Matcher};
-use ui_components::cover_thumb::cover_thumb;
 
 use crate::fuzzy::fuzzy_sorted;
 use crate::library_service::LibraryEvent;
 use crate::library_views::albums_view::{
     OpenLibrarySettings, empty_library, has_music_sources, no_matches,
 };
-use crate::library_views::cover_grid::{self, MeasuredGrid};
+use crate::library_views::artists_grid;
+use crate::library_views::cover_grid::{self, GridCovers, MeasuredGrid};
 use crate::localization::{LangChanged, tr};
 use crate::services::Services;
-use crate::settings_store::SettingsStore;
+use crate::settings_store::{LabelsSort, SettingsStore};
 use crate::theme_colors::Colors;
 
 #[derive(Clone, Debug)]
@@ -33,24 +32,22 @@ struct LabelRow {
     summary: music_library::LabelSummary,
     name: SharedString,
     count_label: SharedString,
-    cover: Option<Arc<Image>>,
+    /// Cover ids fanned out in the tile.
+    tile_covers: Vec<i64>,
 }
 
 impl LabelRow {
-    fn build(
-        summary: music_library::LabelSummary,
-        cache: &mut crate::cover_art_cache::CoverArtCache,
-        library: &crate::library_service::LibraryService,
-    ) -> Self {
-        let cover = summary
-            .cover_ids
-            .iter()
-            .find_map(|&id| cache.get_small(Some(id), library));
+    fn build(summary: music_library::LabelSummary) -> Self {
         Self {
             count_label: tr().n_albums(summary.album_count).into(),
             name: summary.name.clone().into(),
+            tile_covers: summary
+                .cover_ids
+                .iter()
+                .take(artists_grid::FLOW_COVERS)
+                .copied()
+                .collect(),
             summary,
-            cover,
         }
     }
 }
@@ -82,6 +79,8 @@ pub struct LabelsView {
     rows: Vec<LabelRow>,
     filter: String,
     hide_single: bool,
+    sort: (LabelsSort, bool),
+    covers: GridCovers,
     matcher: Matcher,
     is_scanning: bool,
     grid: Grid,
@@ -102,10 +101,8 @@ impl LabelsView {
         let is_scanning = library.is_scanning();
 
         let labels_all = library.labels();
-        let rows = {
-            let mut cache = services.cover_art_cache.borrow_mut();
-            Self::build_rows(&labels_all, &mut cache, &library)
-        };
+        let covers = GridCovers::new(library.library_access());
+        let rows = Self::build_rows(&labels_all);
         let grid = Grid::new(0., 16.);
         let item_sizes = Self::make_item_sizes(rows.len(), grid);
 
@@ -122,6 +119,7 @@ impl LabelsView {
                         cx.notify();
                     }
                     LibraryEvent::CatalogChanged => {
+                        this.covers.reset();
                         this.reload_source(cx);
                         cx.notify();
                     }
@@ -133,11 +131,18 @@ impl LabelsView {
             cx.notify();
         });
 
-        let hide_single = cx.global::<SettingsStore>().labels_hide_single();
+        let (hide_single, sort) = {
+            let settings = cx.global::<SettingsStore>();
+            (settings.labels_hide_single(), settings.labels_sort())
+        };
         let settings_observer = cx.observe_global::<SettingsStore>(|this, cx| {
-            let hide = cx.global::<SettingsStore>().labels_hide_single();
-            if hide != this.hide_single {
+            let (hide, sort) = {
+                let settings = cx.global::<SettingsStore>();
+                (settings.labels_hide_single(), settings.labels_sort())
+            };
+            if hide != this.hide_single || sort != this.sort {
                 this.hide_single = hide;
+                this.sort = sort;
                 this.recompute_visible(cx);
                 this.scroll_handle
                     .scroll_to_item(0, gpui::ScrollStrategy::Top);
@@ -149,6 +154,8 @@ impl LabelsView {
             labels_all,
             rows,
             hide_single,
+            sort,
+            covers,
             filter: String::new(),
             matcher: Matcher::new(Config::DEFAULT),
             is_scanning,
@@ -169,19 +176,24 @@ impl LabelsView {
         self.recompute_visible(cx);
     }
 
-    fn build_rows(
-        labels: &[music_library::LabelSummary],
-        cache: &mut crate::cover_art_cache::CoverArtCache,
-        library: &crate::library_service::LibraryService,
-    ) -> Vec<LabelRow> {
-        labels
-            .iter()
-            .map(|label| LabelRow::build(label.clone(), cache, library))
-            .collect()
+    fn build_rows(labels: &[music_library::LabelSummary]) -> Vec<LabelRow> {
+        labels.iter().cloned().map(LabelRow::build).collect()
+    }
+
+    fn covers_mut(&mut self) -> &mut GridCovers {
+        &mut self.covers
+    }
+
+    /// Fetch the large covers of the tiles in view.
+    fn ensure_tiles(&mut self, span: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        let rows = &self.rows[span];
+        let count = rows.iter().map(|row| row.tile_covers.len()).sum();
+        let ids = rows.iter().flat_map(|row| row.tile_covers.iter().copied());
+        self.covers.ensure(count, ids, cx, Self::covers_mut);
     }
 
     fn make_item_sizes(label_count: usize, grid: Grid) -> Rc<Vec<Size<Pixels>>> {
-        let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
+        let strip = artists_grid::row_height(grid.tile_width, grid.rem, false);
         let mut sizes = vec![size(px(300.), px(TOP_PADDING))];
         sizes.extend(vec![
             size(px(300.), px(strip));
@@ -204,12 +216,21 @@ impl LabelsView {
 
     fn recompute_visible(&mut self, cx: &mut Context<Self>) {
         let hide_single = self.hide_single;
-        let visible: Vec<music_library::LabelSummary> = self
+        let (sort, desc) = self.sort;
+        let mut visible: Vec<music_library::LabelSummary> = self
             .labels_all
             .iter()
             .filter(|l| !hide_single || l.album_count > 1)
             .cloned()
             .collect();
+        visible.sort_by(|a, b| {
+            let by_name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
+            let ordering = match sort {
+                LabelsSort::Name => by_name,
+                LabelsSort::Albums => a.album_count.cmp(&b.album_count).then(by_name),
+            };
+            if desc { ordering.reverse() } else { ordering }
+        });
         let filtered: Vec<music_library::LabelSummary> = if self.filter.is_empty() {
             visible
         } else {
@@ -225,11 +246,7 @@ impl LabelsView {
             .map(|ix| visible[ix].clone())
             .collect()
         };
-        let services = cx.global::<Services>();
-        let library = services.library.clone();
-        let mut cache = services.cover_art_cache.borrow_mut();
-        self.rows = Self::build_rows(&filtered, &mut cache, &library);
-        drop(cache);
+        self.rows = Self::build_rows(&filtered);
         self.item_sizes = Self::make_item_sizes(self.rows.len(), self.grid);
     }
 }
@@ -294,6 +311,18 @@ impl Render for LabelsView {
                         let grid = view.grid;
                         let cover_size = (grid.tile_width - 2. * cover_grid::TILE_PAD).max(1.);
                         let (title_h, sub_h) = cover_grid::caption_heights(grid.rem);
+                        if let (Some(first), Some(last)) = (
+                            visible_range.clone().find(|&ix| ix > 0),
+                            visible_range.clone().last(),
+                        ) {
+                            let start = (first - 1) * grid.columns;
+                            let end = (last * grid.columns).min(view.rows.len());
+                            if start < end {
+                                view.ensure_tiles(start..end, cx);
+                            }
+                        }
+                        let cache = cx.global::<Services>().cover_art_cache.clone();
+                        let mut cache = cache.borrow_mut();
                         visible_range
                             .map(|ix| {
                                 if ix == 0 {
@@ -320,12 +349,13 @@ impl Render for LabelsView {
                                             ))
                                             .cursor_pointer()
                                             .hover(|s| s.bg(list_hover))
-                                            .child(cover_thumb(
-                                                row.cover.as_ref(),
+                                            .text_center()
+                                            .child(artists_grid::flow_picture(
+                                                &row.tile_covers,
                                                 cover_size,
-                                                cover_grid::TILE_RADIUS,
                                                 fallback_bg,
                                                 muted_fg,
+                                                &mut cache,
                                             ))
                                             .child(
                                                 div()
