@@ -14,11 +14,11 @@ pub use error::{LibraryError, Result};
 pub use genres::normalize_genres;
 pub use models::{
     Album, AlbumInfoRow, AlbumSearchEntry, AlbumSummary, Artist, ArtistGrouping, ArtistInfoRow,
-    ArtistSummary, ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges, GenreSort,
-    GenreSummary, LocalFolder, NewTrack, PlayStats, PlayTally, Playlist, PlaylistSummary,
-    RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource, RemoteSyncReport,
-    ScanLyrics, ScanTrack, ServerGain, SoundGenres, SourceSummary, StoredLoudness, StoredLyrics,
-    Track, TrackActivity, TrackAnalysis, TrackListing, lyrics_source,
+    ArtistOverride, ArtistSummary, ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges,
+    GenreSort, GenreSummary, LocalFolder, NewTrack, PlayStats, PlayTally, Playlist,
+    PlaylistSummary, RecentPlay, RemoteCover, RemoteSong, RemoteSongCover, RemoteSource,
+    RemoteSyncReport, ScanLyrics, ScanTrack, ServerGain, SoundGenres, SourceSummary,
+    StoredLoudness, StoredLyrics, Track, TrackActivity, TrackAnalysis, TrackListing, lyrics_source,
 };
 pub use repository::{LibraryRepository, ScanWrite};
 pub use sqlite::{SqliteLibrary, clean_album_title, compute_sort_name, sha256_hex};
@@ -7110,6 +7110,95 @@ mod tests {
         lib.resolve_album_artists().unwrap();
         let albums = lib.albums().unwrap();
         assert_eq!(albums.len(), 1, "{albums:?}");
+    }
+
+    fn credit_library(credits: &[(&str, &str)]) -> (SqliteLibrary, PathBuf) {
+        let (lib, path) = create_test_db();
+        let tracks = credits
+            .iter()
+            .enumerate()
+            .map(|(i, (artist, album))| {
+                let mut t = scan_track(&format!("/m/{i}.flac"), &format!("T{i}"));
+                t.artist_names = vec![(*artist).into()];
+                t.album_artist_names = Vec::new();
+                t.album_title = Some((*album).into());
+                t
+            })
+            .collect();
+        scan(&lib, tracks);
+        lib.resolve_album_artists().unwrap();
+        (lib, path)
+    }
+
+    fn rescan(lib: &SqliteLibrary, credits: &[(&str, &str)]) {
+        let tracks = credits
+            .iter()
+            .enumerate()
+            .map(|(i, (artist, album))| {
+                let mut t = scan_track(&format!("/m/{i}.flac"), &format!("T{i}"));
+                t.artist_names = vec![(*artist).into()];
+                t.album_artist_names = Vec::new();
+                t.album_title = Some((*album).into());
+                t
+            })
+            .collect();
+        scan(lib, tracks);
+        lib.resolve_album_artists().unwrap();
+    }
+
+    fn artist_names(lib: &SqliteLibrary) -> Vec<String> {
+        let mut names: Vec<String> = lib
+            .artists(ArtistGrouping::TrackArtist)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_split_rule_splits_a_credit_with_no_known_part() {
+        let (lib, _p) = credit_library(&[("Hall & Oates", "Pairs")]);
+        assert_eq!(artist_names(&lib), ["Hall & Oates"]);
+        lib.set_artist_override("Hall & Oates", &ArtistOverride::Split)
+            .unwrap();
+        lib.resolve_album_artists().unwrap();
+        assert_eq!(artist_names(&lib), ["Hall", "Oates"]);
+    }
+
+    #[test]
+    fn a_whole_rule_keeps_a_credit_together_and_split_credits_are_listed() {
+        let (lib, _p) = credit_library(&[("Sly", "Solo"), ("Sly & Robbie", "Duo")]);
+        assert_eq!(artist_names(&lib), ["Robbie", "Sly"]);
+        let sly = lib
+            .artists(ArtistGrouping::TrackArtist)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.name == "Sly")
+            .unwrap();
+        assert_eq!(lib.artist_split_credits(sly.id).unwrap(), ["Sly & Robbie"]);
+        lib.set_artist_override("Sly & Robbie", &ArtistOverride::Whole)
+            .unwrap();
+        // the rule is read on the next scan, which brings the combined credit back
+        rescan(&lib, &[("Sly", "Solo"), ("Sly & Robbie", "Duo")]);
+        assert_eq!(artist_names(&lib), ["Sly", "Sly & Robbie"]);
+    }
+
+    #[test]
+    fn a_merge_rule_folds_one_artist_into_another_and_survives_a_rescan() {
+        let credits = [("Dope E", "One"), ("Dope-E", "Two")];
+        let (lib, _p) = credit_library(&credits);
+        assert_eq!(artist_names(&lib), ["Dope E", "Dope-E"]);
+        lib.set_artist_override("Dope E", &ArtistOverride::Merge("Dope-E".into()))
+            .unwrap();
+        lib.resolve_album_artists().unwrap();
+        assert_eq!(artist_names(&lib), ["Dope-E"]);
+        let merged = lib.artists(ArtistGrouping::TrackArtist).unwrap();
+        assert_eq!(merged[0].track_count, 2);
+        rescan(&lib, &credits);
+        assert_eq!(artist_names(&lib), ["Dope-E"]);
+        lib.clear_artist_override("Dope E").unwrap();
     }
 
     #[test]

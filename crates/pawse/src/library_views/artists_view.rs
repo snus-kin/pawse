@@ -669,6 +669,6 @@ fn artist_row(
                 });
             }
         }))
-        .context_menu(move |menu, _, _| item_menu(menu, target))
+        .context_menu(move |menu, _, cx| item_menu(menu, target, cx))
         .into_any_element()
 }

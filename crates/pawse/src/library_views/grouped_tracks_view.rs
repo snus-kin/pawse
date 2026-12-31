@@ -1743,7 +1743,7 @@ fn release_strip(
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(NavigateToAlbumRequested { album_id });
                 }))
-                .context_menu(move |menu, _, _| item_menu(menu, target)),
+                .context_menu(move |menu, _, cx| item_menu(menu, target, cx)),
         );
     }
     row.into_any_element()

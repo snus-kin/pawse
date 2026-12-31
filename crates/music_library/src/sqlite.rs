@@ -313,6 +313,59 @@ impl StableIds {
     }
 }
 
+/// Fold every artist a merge rule names into its target: their tracks move over and the
+/// duplicate goes. A target that is not in the library yet takes the source's place.
+fn apply_artist_merges(tx: &rusqlite::Transaction) -> Result<()> {
+    let rules: Vec<(String, String)> = tx
+        .prepare("SELECT name_key, target FROM artist_overrides WHERE kind = 'merge' AND target IS NOT NULL")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let mut by_key: HashMap<String, i64> = HashMap::new();
+    let mut stmt = tx.prepare("SELECT id, name FROM artists ORDER BY id DESC")?;
+    for row in stmt.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })? {
+        let (id, name) = row?;
+        by_key.insert(artist_key(&name), id);
+    }
+    drop(stmt);
+    for (source_key, target) in rules {
+        let target_key = artist_key(&target);
+        let Some(&source) = by_key.get(&source_key) else {
+            continue;
+        };
+        if source_key == target_key {
+            continue;
+        }
+        let Some(&into) = by_key.get(&target_key) else {
+            let name = crate::album_artists::canonical_artist_name(&target);
+            tx.execute(
+                "UPDATE artists SET name = ?1, sort_name = ?2 WHERE id = ?3",
+                rusqlite::params![name, compute_sort_name(name), source],
+            )?;
+            by_key.remove(&source_key);
+            by_key.insert(target_key, source);
+            continue;
+        };
+        for table in ["track_artists", "track_album_artists"] {
+            tx.execute(
+                &format!("UPDATE OR IGNORE {table} SET artist_id = ?1 WHERE artist_id = ?2"),
+                [into, source],
+            )?;
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE artist_id = ?1"),
+                [source],
+            )?;
+        }
+        tx.execute("DELETE FROM artists WHERE id = ?1", [source])?;
+        by_key.remove(&source_key);
+    }
+    Ok(())
+}
+
 fn artist_key(name: &str) -> String {
     crate::album_artists::canonical_artist_name(name).to_lowercase()
 }
@@ -1765,6 +1818,13 @@ impl SqliteLibrary {
                 known.insert(artist_key(&name), id);
             }
         }
+        let overrides: HashMap<String, String> = tx
+            .prepare(
+                "SELECT name_key, kind FROM artist_overrides WHERE kind IN ('split', 'whole')",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut names: HashMap<i64, String> = HashMap::new();
         for _ in 0..8 {
             let referenced: Vec<(i64, String)> = tx
                 .prepare(
@@ -1775,21 +1835,23 @@ impl SqliteLibrary {
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<std::result::Result<_, _>>()?;
             let mut solo: HashSet<String> = HashSet::new();
-            let mut compound: Vec<(i64, Vec<String>)> = Vec::new();
+            let mut compound: Vec<(i64, Vec<String>, bool)> = Vec::new();
             for (id, name) in &referenced {
                 if is_various(name) {
                     continue;
                 }
+                let rule = overrides.get(&artist_key(name)).map(String::as_str);
                 let parts = split_credit(name);
                 if parts.len() == 1 {
                     solo.insert(artist_key(name));
-                } else if parts.len() > 1 {
-                    compound.push((*id, parts));
+                } else if parts.len() > 1 && rule != Some("whole") {
+                    names.insert(*id, name.clone());
+                    compound.push((*id, parts, rule == Some("split")));
                 }
             }
             let mut plan: HashMap<i64, Vec<i64>> = HashMap::new();
-            for (id, parts) in compound {
-                if !parts.iter().any(|p| solo.contains(&artist_key(p))) {
+            for (id, parts, forced) in compound {
+                if !forced && !parts.iter().any(|p| solo.contains(&artist_key(p))) {
                     continue;
                 }
                 let mut ids = Vec::with_capacity(parts.len());
@@ -1809,6 +1871,14 @@ impl SqliteLibrary {
                         }
                     };
                     ids.push(part_id);
+                }
+                if let Some(compound) = names.get(&id) {
+                    for part in &ids {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO split_credits (compound, artist_id) VALUES (?1, ?2)",
+                            rusqlite::params![compound, part],
+                        )?;
+                    }
                 }
                 plan.insert(id, ids);
             }
@@ -2823,6 +2893,7 @@ impl LibraryRepository for SqliteLibrary {
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(LibraryError::Database)
             .and_then(|tx| {
+                apply_artist_merges(&tx)?;
                 self.split_combined_credits(&tx)?;
                 tx.commit().map_err(LibraryError::Database)
             });
@@ -2905,6 +2976,41 @@ impl LibraryRepository for SqliteLibrary {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    fn set_artist_override(&self, name: &str, rule: &crate::ArtistOverride) -> Result<()> {
+        use crate::ArtistOverride;
+        let (kind, target) = match rule {
+            ArtistOverride::Split => ("split", None),
+            ArtistOverride::Whole => ("whole", None),
+            ArtistOverride::Merge(into) => ("merge", Some(into.as_str())),
+        };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO artist_overrides (name_key, kind, target) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(name_key) DO UPDATE SET kind = excluded.kind, target = excluded.target",
+            rusqlite::params![artist_key(name), kind, target],
+        )?;
+        Ok(())
+    }
+
+    fn clear_artist_override(&self, name: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM artist_overrides WHERE name_key = ?1",
+            [artist_key(name)],
+        )?;
+        Ok(())
+    }
+
+    fn artist_split_credits(&self, artist_id: i64) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT compound FROM split_credits WHERE artist_id = ?1 ORDER BY compound",
+        )?;
+        let rows = stmt.query_map([artist_id], |row| row.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(LibraryError::Database)
     }
 
     fn album_artist_known(&self, album_id: i64) -> Result<bool> {

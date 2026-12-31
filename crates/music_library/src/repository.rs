@@ -103,6 +103,12 @@ pub trait LibraryRepository: Send + Sync {
     fn resolve_album_covers(&self) -> Result<()>;
     fn resolve_album_years(&self) -> Result<()>;
     fn resolve_album_artists(&self) -> Result<()>;
+    /// Remember how to read an artist name. Takes effect at the next
+    /// [`resolve_album_artists`](Self::resolve_album_artists).
+    fn set_artist_override(&self, name: &str, rule: &crate::ArtistOverride) -> Result<()>;
+    fn clear_artist_override(&self, name: &str) -> Result<()>;
+    /// The combined credits that were folded into this artist.
+    fn artist_split_credits(&self, artist_id: i64) -> Result<Vec<String>>;
     fn album_artist_known(&self, album_id: i64) -> Result<bool>;
     fn artists(&self, grouping: ArtistGrouping) -> Result<Vec<ArtistSummary>>;
     fn track_activity(&self) -> Result<Vec<TrackActivity>>;

@@ -134,7 +134,7 @@ pub fn item_actions(target: MenuTarget, cx: &App) -> impl IntoElement {
         ))
 }
 
-pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
+pub fn item_menu(menu: PopupMenu, target: MenuTarget, cx: &App) -> PopupMenu {
     let menu = menu
         .item(
             PopupMenuItem::new(tr().play.clone()).on_click(move |_, window, cx| {
@@ -160,7 +160,7 @@ pub fn item_menu(menu: PopupMenu, target: MenuTarget) -> PopupMenu {
         MenuTarget::Album(id) | MenuTarget::ResumeAlbum(id) => {
             cover_items(menu.separator(), CoverSource::Album(id), true)
         }
-        MenuTarget::Artist(_) => menu,
+        MenuTarget::Artist(id) => artist_name_items(menu, id, cx),
     }
 }
 
@@ -204,6 +204,69 @@ pub fn track_menu<V: EventEmitter<NavigateToArtistRequested> + 'static>(
                 .ok();
             }),
         );
+    }
+    menu
+}
+
+/// The artist picked first in a "merge", waiting for the artist to merge it into.
+struct PendingMerge(Option<(i64, String)>);
+
+impl gpui::Global for PendingMerge {}
+
+/// Fix how artist names are read: split a combined credit, keep one together, or merge
+/// two spellings. Kept across rescans.
+fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
+    use music_library::ArtistOverride;
+    let library = cx.global::<Services>().library.clone();
+    let Some(name) = library.artist_display_name(id) else {
+        return menu;
+    };
+    let mut menu = menu.separator();
+    if music_library::album_artists::split_credit(&name).len() > 1 {
+        let (library, name) = (library.clone(), name.clone());
+        menu = menu.item(PopupMenuItem::new("Split into separate artists").on_click(
+            move |_, _, _| {
+                library.set_artist_override(&name, ArtistOverride::Split);
+            },
+        ));
+    }
+    for credit in library.artist_split_credits(id) {
+        let library = library.clone();
+        menu = menu.item(
+            PopupMenuItem::new(format!("Keep \"{credit}\" together (next rescan)")).on_click(
+                move |_, _, _| library.set_artist_override(&credit, ArtistOverride::Whole),
+            ),
+        );
+    }
+    let pending = cx.try_global::<PendingMerge>().and_then(|p| p.0.clone());
+    match pending {
+        Some((from, from_name)) if from != id => {
+            let library = library.clone();
+            let into = name.clone();
+            let label = format!("Merge \"{from_name}\" into \"{name}\"");
+            menu = menu
+                .item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    library.set_artist_override(&from_name, ArtistOverride::Merge(into.clone()));
+                    cx.set_global(PendingMerge(None));
+                }))
+                .item(
+                    PopupMenuItem::new("Cancel merge")
+                        .on_click(|_, _, cx| cx.set_global(PendingMerge(None))),
+                );
+        }
+        Some(_) => {
+            menu = menu.item(
+                PopupMenuItem::new("Cancel merge")
+                    .on_click(|_, _, cx| cx.set_global(PendingMerge(None))),
+            );
+        }
+        None => {
+            menu = menu.item(
+                PopupMenuItem::new("Merge into another artist\u{2026}").on_click(
+                    move |_, _, cx| cx.set_global(PendingMerge(Some((id, name.clone())))),
+                ),
+            );
+        }
     }
     menu
 }

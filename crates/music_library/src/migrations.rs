@@ -563,4 +563,21 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         ALTER TABLE remote_tracks ADD COLUMN gain_db REAL;
         "#,
     ),
+    (
+        19,
+        r#"
+        -- Local say-so about artist names, kept by name so a rescan cannot lose it.
+        CREATE TABLE artist_overrides (
+            name_key TEXT PRIMARY KEY,
+            kind     TEXT NOT NULL CHECK (kind IN ('split', 'whole', 'merge')),
+            target   TEXT
+        );
+        -- Which combined credits were folded into an artist, to offer keeping them whole.
+        CREATE TABLE split_credits (
+            compound  TEXT NOT NULL,
+            artist_id INTEGER NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
+            PRIMARY KEY (compound, artist_id)
+        );
+        "#,
+    ),
 ];

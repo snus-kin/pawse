@@ -71,6 +71,17 @@ impl Track {
     }
 }
 
+/// A local decision about how an artist name is read, kept across rescans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistOverride {
+    /// Split this combined credit into its artists even when none of them is known.
+    Split,
+    /// Never split this credit.
+    Whole,
+    /// This artist is the named one.
+    Merge(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSummary {
     pub id: i64,

@@ -1229,6 +1229,30 @@ impl LibraryService {
         self.repo.album_artists(album_id).unwrap_or_default()
     }
 
+    pub fn artist_display_name(&self, artist_id: i64) -> Option<String> {
+        self.repo.artist_name(artist_id).ok().flatten()
+    }
+
+    pub fn artist_split_credits(&self, artist_id: i64) -> Vec<String> {
+        self.repo
+            .artist_split_credits(artist_id)
+            .unwrap_or_default()
+    }
+
+    /// Remember how to read an artist name and re-derive the catalog from it.
+    pub fn set_artist_override(&self, name: &str, rule: music_library::ArtistOverride) {
+        if let Err(e) = self.repo.set_artist_override(name, &rule) {
+            log::error!("Failed to save the artist rule for {name}: {e}");
+            return;
+        }
+        let repo = self.repo.clone();
+        let event_tx = self.event_tx.clone();
+        std::thread::spawn(move || {
+            settle_derived_rows(&*repo, "an artist rule");
+            let _ = event_tx.send(LibraryEvent::CatalogChanged);
+        });
+    }
+
     pub fn known_album_artists_map(&self, album_ids: &[i64]) -> HashMap<i64, Vec<String>> {
         self.repo
             .known_album_artists_map(album_ids)

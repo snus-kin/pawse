@@ -298,7 +298,7 @@ impl HomeView {
                 album: picked.clone(),
             });
         }))
-        .context_menu(move |menu, _, _| item_menu(menu, target))
+        .context_menu(move |menu, _, cx| item_menu(menu, target, cx))
     }
 
     fn artist_tile(&self, ix: usize, cx: &mut Context<Self>) -> impl IntoElement {
@@ -324,7 +324,7 @@ impl HomeView {
                 artist: picked.clone(),
             });
         }))
-        .context_menu(move |menu, _, _| item_menu(menu, target))
+        .context_menu(move |menu, _, cx| item_menu(menu, target, cx))
     }
 
     fn tile(
