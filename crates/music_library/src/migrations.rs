@@ -586,4 +586,11 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         ALTER TABLE artist_overrides ADD COLUMN name TEXT;
         "#,
     ),
+    (
+        21,
+        r#"
+        ALTER TABLE tracks ADD COLUMN label TEXT;
+        ALTER TABLE albums ADD COLUMN label TEXT;
+        "#,
+    ),
 ];

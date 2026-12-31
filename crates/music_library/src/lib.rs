@@ -5054,6 +5054,7 @@ mod tests {
                 year: Some(2020),
                 release_id: None,
                 release_year: None,
+                label: None,
                 genres: vec![],
                 duration_ms: Some(1000),
                 cover_hash: Some(hash.clone()),
@@ -5201,6 +5202,7 @@ mod tests {
                 year: None,
                 release_id: None,
                 release_year: None,
+                label: None,
                 genres: vec![],
                 duration_ms: None,
                 cover_hash: Some(hash),
@@ -5237,6 +5239,7 @@ mod tests {
                     year: Some(2020),
                     release_id: None,
                     release_year: None,
+                    label: None,
                     genres: vec![],
                     duration_ms: Some(1000),
                     cover_hash: None,
@@ -5272,6 +5275,7 @@ mod tests {
                 year: Some(2020),
                 release_id: None,
                 release_year: None,
+                label: None,
                 genres: vec![],
                 duration_ms: Some(1000),
                 cover_hash: None,
@@ -5311,6 +5315,7 @@ mod tests {
                 year: Some(2020),
                 release_id: None,
                 release_year: None,
+                label: None,
                 genres: vec![],
                 duration_ms: Some(1000),
                 cover_hash: None,
@@ -5578,6 +5583,7 @@ mod tests {
                 year: Some(1999),
                 release_id: None,
                 release_year: None,
+                label: None,
                 genres: vec!["Ambient".into()],
                 duration_ms: Some(1000),
                 cover_hash: Some("cover-hash".into()),
@@ -7218,6 +7224,37 @@ mod tests {
         assert_eq!(lib.artist_override("Dope E").unwrap(), None);
         rescan(&lib, &credits);
         assert_eq!(artist_names(&lib), ["Dope E", "Dope-E"]);
+    }
+
+    #[test]
+    fn an_album_takes_the_label_most_tracks_carry_and_is_found_by_it() {
+        let (lib, _path) = create_test_db();
+        let track = |n: u32, label: Option<&str>, release: Option<&str>| {
+            let mut t = scan_track(&format!("/m/{n}.flac"), &format!("T{n}"));
+            t.album_title = Some("Record".into());
+            t.track_number = Some(n);
+            t.label = label.map(Into::into);
+            t.release_id = release.map(Into::into);
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track(1, Some("Warp"), Some("ABC-1")),
+                track(2, Some("Warp"), Some("ABC-1")),
+                track(3, Some("Other"), None),
+            ],
+        );
+        lib.resolve_album_years().unwrap();
+        let albums = lib.albums().unwrap();
+        assert_eq!(albums[0].label, "Warp");
+        let album_id = albums[0].id;
+        assert_eq!(
+            lib.album_release_id(album_id).unwrap().as_deref(),
+            Some("abc-1")
+        );
+        let found = lib.album_search_entries().unwrap();
+        assert!(found.iter().any(|e| e.haystack.contains("Warp")));
     }
 
     #[test]

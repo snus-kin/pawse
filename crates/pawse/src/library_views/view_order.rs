@@ -10,7 +10,7 @@ use crate::settings_store::{AlbumsSort, ArtistsSort};
 impl AlbumsSort {
     pub(crate) fn activity(self) -> Option<ActivityKind> {
         match self {
-            AlbumsSort::Artist | AlbumsSort::Title | AlbumsSort::Year => None,
+            AlbumsSort::Artist | AlbumsSort::Title | AlbumsSort::Year | AlbumsSort::Label => None,
             AlbumsSort::Added => Some(ActivityKind::Added),
             AlbumsSort::Modified => Some(ActivityKind::Modified),
             AlbumsSort::Played => Some(ActivityKind::Played),
@@ -93,6 +93,7 @@ fn directed(ordering: Ordering, desc: bool) -> Ordering {
 pub(crate) struct AlbumKey {
     artist: String,
     title: String,
+    label: String,
     year: Option<i32>,
     artist_section: SectionKey,
     title_section: SectionKey,
@@ -109,6 +110,7 @@ impl AlbumKey {
             title_section: letter_of(&title),
             artist,
             title,
+            label: String::new(),
             year: year.filter(|y| *y > 0),
             pinned_last,
             activity: Activity::default(),
@@ -116,12 +118,14 @@ impl AlbumKey {
     }
 
     pub(crate) fn of(album: &music_library::AlbumSummary) -> Self {
-        Self::new(
+        let mut key = Self::new(
             &album.artist_name,
             &album.title,
             album.year,
             album.id == music_library::NO_METADATA_ALBUM_ID,
-        )
+        );
+        key.label = sort_key(&album.label);
+        key
     }
 
     pub(super) fn section(&self, sort: AlbumsSort) -> SectionKey {
@@ -155,6 +159,15 @@ fn compare_albums(a: &AlbumKey, b: &AlbumKey, sort: AlbumsSort, desc: bool) -> O
             }
             AlbumsSort::Year => directed(a.year.cmp(&b.year), desc)
                 .then_with(|| a.artist.cmp(&b.artist))
+                .then_with(|| a.title.cmp(&b.title)),
+            // Albums with no label go last, whichever way it runs.
+            AlbumsSort::Label => a
+                .label
+                .is_empty()
+                .cmp(&b.label.is_empty())
+                .then_with(|| directed(a.label.cmp(&b.label), desc))
+                .then_with(|| a.artist.cmp(&b.artist))
+                .then_with(|| a.year.cmp(&b.year))
                 .then_with(|| a.title.cmp(&b.title)),
             AlbumsSort::Added | AlbumsSort::Modified | AlbumsSort::Played | AlbumsSort::Plays => {
                 sort.activity()

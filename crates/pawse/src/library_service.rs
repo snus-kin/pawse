@@ -1217,6 +1217,11 @@ impl LibraryService {
         self.repo.album_title(album_id).ok().flatten()
     }
 
+    /// The MusicBrainz release the album is tagged with, if any.
+    pub fn album_release_id(&self, album_id: i64) -> Option<String> {
+        self.repo.album_release_id(album_id).ok().flatten()
+    }
+
     pub fn album_release_years(&self, album_id: i64) -> Option<(i32, i32)> {
         self.repo.album_release_years(album_id).ok().flatten()
     }
@@ -2488,6 +2493,7 @@ fn to_scan_track(track: PreparedTrack) -> ScanTrack {
         year: track.year,
         release_id: track.release_id,
         release_year: track.release_year,
+        label: track.label,
         genres: track.genres,
         duration_ms: track.duration_ms,
         cover_hash: track.cover_hash,
@@ -2715,6 +2721,7 @@ mod tests {
                     year: Some(1999),
                     release_id: None,
                     release_year: None,
+                    label: None,
                     genres: vec!["Rock".into()],
                     duration_ms: Some(1000),
                     cover_hash: None,
@@ -3807,6 +3814,7 @@ mod tests {
             year: Some(2020),
             release_id: None,
             release_year: None,
+            label: None,
             genres: Vec::new(),
             duration_ms: Some(1000),
             cover_hash: None,

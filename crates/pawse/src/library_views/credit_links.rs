@@ -46,3 +46,20 @@ pub(super) fn credit_links<V: EventEmitter<NavigateToArtistRequested> + 'static>
         )
         .into_any_element()
 }
+
+/// A small "MusicBrainz" link that opens the entry's page in the browser.
+pub(super) fn musicbrainz_link(
+    id: (&'static str, usize),
+    url: String,
+    muted_fg: Hsla,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .text_sm()
+        .text_color(muted_fg)
+        .cursor_pointer()
+        .border_b(px(1.))
+        .hover(|s| s.border_color(muted_fg))
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .child("MusicBrainz")
+}

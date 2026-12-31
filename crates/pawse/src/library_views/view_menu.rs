@@ -380,6 +380,7 @@ fn album_sort_row(
             &s.play_count,
             (&s.fewest_first, &s.most_first),
         ),
+        AlbumsSort::Label => ("albums-sort-label", &s.label, (&s.a_to_z, &s.z_to_a)),
     };
     let active = sort == current;
     let hint = if desc { hints.1 } else { hints.0 };

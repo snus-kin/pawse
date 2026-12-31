@@ -214,6 +214,7 @@ fn a_track_becomes_a_song_keyed_by_its_file_with_cue_offsets() {
         year: None,
         release_id: None,
         release_year: None,
+        label: None,
         genres: vec!["Rock".into(), "Pop".into()],
         duration_ms: Some(60_000),
         cover_hash: Some("ab".into()),

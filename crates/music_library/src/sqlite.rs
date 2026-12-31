@@ -2195,7 +2195,8 @@ impl LibraryRepository for SqliteLibrary {
                 a.year,
                 a.cover_art_id,
                 art.name,
-                art.id
+                art.id,
+                a.label
             FROM albums a
             LEFT JOIN album_artists aa ON aa.album_id = a.id AND aa.position = 0
             LEFT JOIN artists art ON art.id = aa.artist_id
@@ -2212,6 +2213,7 @@ impl LibraryRepository for SqliteLibrary {
                 artist_id: row.get::<_, Option<i64>>(5)?,
                 artists: Vec::new(),
                 artist_ids: Vec::new(),
+                label: row.get::<_, Option<String>>(6)?.unwrap_or_default(),
             })
         })?;
         let mut albums = rows
@@ -2253,6 +2255,7 @@ impl LibraryRepository for SqliteLibrary {
                 artist_id: None,
                 artists: Vec::new(),
                 artist_ids: Vec::new(),
+                label: String::new(),
             });
         }
         Ok(albums)
@@ -2264,7 +2267,7 @@ impl LibraryRepository for SqliteLibrary {
             r#"
             SELECT
                 a.id,
-                a.title || ' ' ||
+                a.title || ' ' || COALESCE(a.label, '') || ' ' ||
                 COALESCE(artists_concat.names, '') || ' ' ||
                 COALESCE(track_artists_concat.names, '') || ' ' ||
                 COALESCE(tracks_concat.titles, '')
@@ -2882,6 +2885,14 @@ impl LibraryRepository for SqliteLibrary {
               FROM tracks t WHERE t.album_id = albums.id)",
             [],
         )?;
+        // The label most of an album's tracks carry; a tie goes to the earlier name.
+        conn.execute(
+            "UPDATE albums SET label = \
+             (SELECT t.label FROM tracks t \
+              WHERE t.album_id = albums.id AND t.label IS NOT NULL \
+              GROUP BY t.label ORDER BY COUNT(*) DESC, t.label LIMIT 1)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -3052,6 +3063,18 @@ impl LibraryRepository for SqliteLibrary {
         let rows = stmt.query_map([artist_id], |row| row.get(0))?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(LibraryError::Database)
+    }
+
+    fn album_release_id(&self, album_id: i64) -> Result<Option<String>> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT release_id FROM tracks WHERE album_id = ?1 AND release_id IS NOT NULL \
+             GROUP BY release_id ORDER BY COUNT(*) DESC, release_id LIMIT 1",
+            [album_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(LibraryError::Database)
     }
 
     fn album_artist_known(&self, album_id: i64) -> Result<bool> {
@@ -5437,6 +5460,7 @@ impl ScanSession {
                         year: row.get(9)?,
                         release_id: None,
                         release_year: None,
+                        label: None,
                         genres: crate::genres::normalize_genres(genre.as_deref().into_iter()),
                         duration_ms: duration_ms.map(|d| d.max(0) as u64),
                         cover_hash: row.get(15)?,
@@ -5681,8 +5705,8 @@ impl ScanSession {
         // failing the statement.
         let inserted = self.conn.execute(
             r#"INSERT OR IGNORE INTO tracks
-                (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, is_cue, release_id, release_year)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"#,
+                (id, path, title, album_id, track_number, disc_number, duration_ms, year, cover_art_id, start_offset_ms, bitrate, is_cue, release_id, release_year, label)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
             rusqlite::params![
                 item_id,
                 track.path,
@@ -5698,6 +5722,7 @@ impl ScanSession {
                 track.is_cue,
                 release_id_key(track.release_id.as_deref()),
                 track.release_year,
+                track.label,
             ],
         )?;
         // A duplicate was ignored: bail before linking artists, otherwise

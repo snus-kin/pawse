@@ -1592,16 +1592,24 @@ fn artist_header_controls(
             },
         )
     });
-    row.when_some(save_button, |el, button| el.child(button))
-        .when(!view.partial_albums.is_empty(), |el| {
-            let on = view.show_full_albums;
-            let primary = Colors::primary(cx);
-            let primary_fg = Colors::primary_foreground(cx);
-            let accent = Colors::accent(cx);
-            el.child(full_albums_icon(
-                on, primary, primary_fg, muted_fg, accent, cx,
-            ))
-        })
+    let musicbrainz = view.card.as_ref().and_then(|card| card.mbid.clone());
+    row.when_some(musicbrainz, |el, mbid| {
+        el.child(super::credit_links::musicbrainz_link(
+            ("artist_musicbrainz", artist_id as usize),
+            format!("https://musicbrainz.org/artist/{mbid}"),
+            muted_fg,
+        ))
+    })
+    .when_some(save_button, |el, button| el.child(button))
+    .when(!view.partial_albums.is_empty(), |el| {
+        let on = view.show_full_albums;
+        let primary = Colors::primary(cx);
+        let primary_fg = Colors::primary_foreground(cx);
+        let accent = Colors::accent(cx);
+        el.child(full_albums_icon(
+            on, primary, primary_fg, muted_fg, accent, cx,
+        ))
+    })
 }
 
 fn toggle_full_albums(this: &mut GroupedTracksView, cx: &mut Context<GroupedTracksView>) {

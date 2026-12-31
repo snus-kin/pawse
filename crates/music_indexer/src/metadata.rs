@@ -129,6 +129,7 @@ fn read_dsd_metadata(path: &Path, cache: Option<&CoverCache>) -> anyhow::Result<
         year: tags.year,
         release_id: None,
         release_year: None,
+        label: None,
         genres: normalize_genres(tags.genres.iter().map(String::as_str)),
         duration_ms: tags.duration_ms,
         cover_art,
@@ -163,6 +164,7 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
     let mut year = None;
     let mut release_id = None;
     let mut release_year = None;
+    let mut label = None;
     let mut genres = Vec::new();
     let mut embedded = None;
     let mut embedded_lyrics = None;
@@ -207,6 +209,10 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
 
         year = read_year(tag);
         release_year = read_release_year(tag);
+        label = tag
+            .get_string(&ItemKey::Label)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         release_id = tag
             .get_string(&ItemKey::MusicBrainzReleaseId)
             .map(|s| s.to_string());
@@ -249,6 +255,7 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
         year,
         release_id,
         release_year,
+        label,
         genres,
         duration_ms: Some(duration_ms),
         cover_art,

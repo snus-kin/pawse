@@ -37,6 +37,10 @@ pub struct AlbumInfo {
     artists: Vec<(i64, SharedString)>,
     artist_id: Option<i64>,
     year: Option<i32>,
+    /// The record label, when the tracks carry one.
+    label: SharedString,
+    /// The MusicBrainz release the tracks are tagged with.
+    release_id: Option<String>,
     cover: Option<Arc<RenderImage>>,
     genres_inline: SharedString,
     genres_tooltip: Option<SharedString>,
@@ -198,6 +202,8 @@ impl AlbumInfo {
                 .collect(),
             artist_id: album.artist_id,
             year: album.year,
+            label: album.label.clone().into(),
+            release_id: library.album_release_id(album.id),
             cover,
             genres_inline,
             genres_tooltip,
@@ -413,6 +419,21 @@ impl Render for AlbumInfo {
                 div().text_sm().text_color(muted_fg).child(year.to_string())
             } else {
                 div()
+            })
+            .when(!self.label.is_empty(), |column| {
+                column.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted_fg)
+                        .child(self.label.clone()),
+                )
+            })
+            .when_some(self.release_id.clone(), |column, release| {
+                column.child(super::credit_links::musicbrainz_link(
+                    ("album_musicbrainz", album_id as usize),
+                    format!("https://musicbrainz.org/release/{release}"),
+                    muted_fg,
+                ))
             })
             .child(if self.genres_inline.is_empty() {
                 div().into_any_element()

@@ -43,6 +43,8 @@ pub struct Card {
     pub lines: Vec<SharedString>,
     pub members: Option<MemberLine>,
     pub bio: Option<Bio>,
+    /// The artist's MusicBrainz id, for a link to its page.
+    pub mbid: Option<String>,
 }
 
 enum Slot {
@@ -632,6 +634,7 @@ fn build_card(
         lines,
         members,
         bio: facts.bio.clone(),
+        mbid: (!facts.mbid.is_empty()).then(|| facts.mbid.clone()),
     })
 }
 

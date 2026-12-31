@@ -94,6 +94,8 @@ pub struct AlbumSummary {
     pub artists: Vec<String>,
     /// Ids of `artists`, same order.
     pub artist_ids: Vec<i64>,
+    /// The record label most of the album's tracks carry, or empty.
+    pub label: String,
 }
 
 impl AlbumSummary {
@@ -416,6 +418,7 @@ pub struct ScanTrack {
     pub year: Option<i32>,
     pub release_id: Option<String>,
     pub release_year: Option<i32>,
+    pub label: Option<String>,
     pub genres: Vec<String>,
     pub duration_ms: Option<u64>,
     pub cover_hash: Option<String>,

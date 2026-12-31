@@ -433,10 +433,11 @@ pub enum AlbumsSort {
     Modified,
     Played,
     Plays,
+    Label,
 }
 
 impl AlbumsSort {
-    pub const ALL: [AlbumsSort; 7] = [
+    pub const ALL: [AlbumsSort; 8] = [
         AlbumsSort::Artist,
         AlbumsSort::Title,
         AlbumsSort::Year,
@@ -444,6 +445,7 @@ impl AlbumsSort {
         AlbumsSort::Modified,
         AlbumsSort::Played,
         AlbumsSort::Plays,
+        AlbumsSort::Label,
     ];
 }
 
