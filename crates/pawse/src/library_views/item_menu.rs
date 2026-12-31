@@ -230,13 +230,42 @@ fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
             },
         ));
     }
-    for credit in library.artist_split_credits(id) {
+    match library.artist_override(&name) {
+        Some(ArtistOverride::Whole) => {
+            let (library, name) = (library.clone(), name.clone());
+            menu = menu.item(
+                PopupMenuItem::new("Allow splitting this credit again")
+                    .on_click(move |_, _, _| library.clear_artist_override(&name)),
+            );
+        }
+        Some(ArtistOverride::Split) => {
+            let (library, name) = (library.clone(), name.clone());
+            menu = menu.item(
+                PopupMenuItem::new("Undo split")
+                    .on_click(move |_, _, _| library.clear_artist_override(&name)),
+            );
+        }
+        _ => {}
+    }
+    for source in library.merged_into(&name) {
         let library = library.clone();
         menu = menu.item(
-            PopupMenuItem::new(format!("Keep \"{credit}\" together (next rescan)")).on_click(
+            PopupMenuItem::new(format!("Undo merge of \"{source}\""))
+                .on_click(move |_, _, _| library.clear_artist_override(&source)),
+        );
+    }
+    for credit in library.artist_split_credits(id) {
+        let library = library.clone();
+        let item = match library.artist_override(&credit) {
+            Some(ArtistOverride::Split) => {
+                PopupMenuItem::new(format!("Undo split of \"{credit}\""))
+                    .on_click(move |_, _, _| library.clear_artist_override(&credit))
+            }
+            _ => PopupMenuItem::new(format!("Keep \"{credit}\" together")).on_click(
                 move |_, _, _| library.set_artist_override(&credit, ArtistOverride::Whole),
             ),
-        );
+        };
+        menu = menu.item(item);
     }
     let pending = cx.try_global::<PendingMerge>().and_then(|p| p.0.clone());
     match pending {

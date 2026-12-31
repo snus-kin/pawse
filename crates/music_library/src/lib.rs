@@ -7202,6 +7202,25 @@ mod tests {
     }
 
     #[test]
+    fn clearing_a_merge_rule_and_rescanning_brings_the_artist_back() {
+        let credits = [("Dope E", "One"), ("Dope-E", "Two")];
+        let (lib, _p) = credit_library(&credits);
+        lib.set_artist_override("Dope E", &ArtistOverride::Merge("Dope-E".into()))
+            .unwrap();
+        lib.resolve_album_artists().unwrap();
+        assert_eq!(lib.merged_into("dope-e").unwrap(), ["Dope E"]);
+        assert_eq!(
+            lib.artist_override("Dope E").unwrap(),
+            Some(ArtistOverride::Merge("Dope-E".into()))
+        );
+        lib.clear_artist_override("Dope E").unwrap();
+        assert!(lib.merged_into("Dope-E").unwrap().is_empty());
+        assert_eq!(lib.artist_override("Dope E").unwrap(), None);
+        rescan(&lib, &credits);
+        assert_eq!(artist_names(&lib), ["Dope E", "Dope-E"]);
+    }
+
+    #[test]
     fn various_spellings_share_one_artist_named_various_artists() {
         let (lib, _path) = create_test_db();
         let on = |path: &str, title: &str, album_artist: &str| {

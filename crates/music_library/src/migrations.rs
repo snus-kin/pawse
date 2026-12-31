@@ -580,4 +580,10 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         );
         "#,
     ),
+    (
+        20,
+        r#"
+        ALTER TABLE artist_overrides ADD COLUMN name TEXT;
+        "#,
+    ),
 ];

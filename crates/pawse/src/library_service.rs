@@ -1245,12 +1245,45 @@ impl LibraryService {
             log::error!("Failed to save the artist rule for {name}: {e}");
             return;
         }
+        // Keeping a credit together has to bring its combined artist back, which only
+        // a rebuild from the stored tags does; the others re-derive in place.
+        if rule == music_library::ArtistOverride::Whole {
+            self.rebuild_catalog();
+            return;
+        }
         let repo = self.repo.clone();
         let event_tx = self.event_tx.clone();
         std::thread::spawn(move || {
             settle_derived_rows(&*repo, "an artist rule");
             let _ = event_tx.send(LibraryEvent::CatalogChanged);
         });
+    }
+
+    /// Forget a rule. The artists it changed come back with the catalog rebuild.
+    pub fn clear_artist_override(&self, name: &str) {
+        if let Err(e) = self.repo.clear_artist_override(name) {
+            log::error!("Failed to clear the artist rule for {name}: {e}");
+            return;
+        }
+        self.rebuild_catalog();
+    }
+
+    pub fn artist_override(&self, name: &str) -> Option<music_library::ArtistOverride> {
+        self.repo.artist_override(name).ok().flatten()
+    }
+
+    pub fn merged_into(&self, name: &str) -> Vec<String> {
+        self.repo.merged_into(name).unwrap_or_default()
+    }
+
+    fn rebuild_catalog(&self) {
+        self.scan_state.mark_outdated(&*self.repo);
+        Self::spawn_scan(
+            self.repo.clone(),
+            self.event_tx.clone(),
+            self.executor.clone(),
+            self.scan_state.clone(),
+        );
     }
 
     pub fn known_album_artists_map(&self, album_ids: &[i64]) -> HashMap<i64, Vec<String>> {

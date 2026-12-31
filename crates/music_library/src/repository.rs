@@ -107,6 +107,10 @@ pub trait LibraryRepository: Send + Sync {
     /// [`resolve_album_artists`](Self::resolve_album_artists).
     fn set_artist_override(&self, name: &str, rule: &crate::ArtistOverride) -> Result<()>;
     fn clear_artist_override(&self, name: &str) -> Result<()>;
+    /// The rule set for this exact name, if any.
+    fn artist_override(&self, name: &str) -> Result<Option<crate::ArtistOverride>>;
+    /// Names that rules fold into the artist with this name.
+    fn merged_into(&self, name: &str) -> Result<Vec<String>>;
     /// The combined credits that were folded into this artist.
     fn artist_split_credits(&self, artist_id: i64) -> Result<Vec<String>>;
     fn album_artist_known(&self, album_id: i64) -> Result<bool>;

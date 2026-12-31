@@ -2987,9 +2987,10 @@ impl LibraryRepository for SqliteLibrary {
         };
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO artist_overrides (name_key, kind, target) VALUES (?1, ?2, ?3) \
-             ON CONFLICT(name_key) DO UPDATE SET kind = excluded.kind, target = excluded.target",
-            rusqlite::params![artist_key(name), kind, target],
+            "INSERT INTO artist_overrides (name_key, kind, target, name) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT(name_key) DO UPDATE SET kind = excluded.kind, target = excluded.target, \
+                                                  name = excluded.name",
+            rusqlite::params![artist_key(name), kind, target, name],
         )?;
         Ok(())
     }
@@ -3001,6 +3002,46 @@ impl LibraryRepository for SqliteLibrary {
             [artist_key(name)],
         )?;
         Ok(())
+    }
+
+    fn artist_override(&self, name: &str) -> Result<Option<crate::ArtistOverride>> {
+        use crate::ArtistOverride;
+        let conn = self.conn.lock().unwrap();
+        let row: Option<(String, Option<String>)> = conn
+            .query_row(
+                "SELECT kind, target FROM artist_overrides WHERE name_key = ?1",
+                [artist_key(name)],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(
+            row.and_then(|(kind, target)| match (kind.as_str(), target) {
+                ("split", _) => Some(ArtistOverride::Split),
+                ("whole", _) => Some(ArtistOverride::Whole),
+                ("merge", Some(target)) => Some(ArtistOverride::Merge(target)),
+                _ => None,
+            }),
+        )
+    }
+
+    fn merged_into(&self, name: &str) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare_cached(
+            "SELECT target, COALESCE(name, name_key) FROM artist_overrides WHERE kind = 'merge'",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let key = artist_key(name);
+        let mut found = Vec::new();
+        for row in rows {
+            let (target, source) = row?;
+            if target.is_some_and(|t| artist_key(&t) == key) {
+                found.push(source);
+            }
+        }
+        found.sort();
+        Ok(found)
     }
 
     fn artist_split_credits(&self, artist_id: i64) -> Result<Vec<String>> {
