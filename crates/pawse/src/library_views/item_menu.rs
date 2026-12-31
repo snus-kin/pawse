@@ -224,24 +224,24 @@ fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
     let mut menu = menu.separator();
     if music_library::album_artists::split_credit(&name).len() > 1 {
         let (library, name) = (library.clone(), name.clone());
-        menu = menu.item(PopupMenuItem::new("Split into separate artists").on_click(
-            move |_, _, _| {
+        menu = menu.item(
+            PopupMenuItem::new(tr().artist_split.clone()).on_click(move |_, _, _| {
                 library.set_artist_override(&name, ArtistOverride::Split);
-            },
-        ));
+            }),
+        );
     }
     match library.artist_override(&name) {
         Some(ArtistOverride::Whole) => {
             let (library, name) = (library.clone(), name.clone());
             menu = menu.item(
-                PopupMenuItem::new("Allow splitting this credit again")
+                PopupMenuItem::new(tr().artist_allow_split.clone())
                     .on_click(move |_, _, _| library.clear_artist_override(&name)),
             );
         }
         Some(ArtistOverride::Split) => {
             let (library, name) = (library.clone(), name.clone());
             menu = menu.item(
-                PopupMenuItem::new("Undo split")
+                PopupMenuItem::new(tr().artist_undo_split.clone())
                     .on_click(move |_, _, _| library.clear_artist_override(&name)),
             );
         }
@@ -250,20 +250,18 @@ fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
     for source in library.merged_into(&name) {
         let library = library.clone();
         menu = menu.item(
-            PopupMenuItem::new(format!("Undo merge of \"{source}\""))
+            PopupMenuItem::new(tr().artist_undo_merge(&source))
                 .on_click(move |_, _, _| library.clear_artist_override(&source)),
         );
     }
     for credit in library.artist_split_credits(id) {
         let library = library.clone();
         let item = match library.artist_override(&credit) {
-            Some(ArtistOverride::Split) => {
-                PopupMenuItem::new(format!("Undo split of \"{credit}\""))
-                    .on_click(move |_, _, _| library.clear_artist_override(&credit))
-            }
-            _ => PopupMenuItem::new(format!("Keep \"{credit}\" together")).on_click(
-                move |_, _, _| library.set_artist_override(&credit, ArtistOverride::Whole),
-            ),
+            Some(ArtistOverride::Split) => PopupMenuItem::new(tr().artist_undo_split_of(&credit))
+                .on_click(move |_, _, _| library.clear_artist_override(&credit)),
+            _ => PopupMenuItem::new(tr().artist_keep_whole(&credit)).on_click(move |_, _, _| {
+                library.set_artist_override(&credit, ArtistOverride::Whole)
+            }),
         };
         menu = menu.item(item);
     }
@@ -272,28 +270,28 @@ fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
         Some((from, from_name)) if from != id => {
             let library = library.clone();
             let into = name.clone();
-            let label = format!("Merge \"{from_name}\" into \"{name}\"");
+            let label = tr().artist_merge_into(&from_name, &name);
             menu = menu
                 .item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                     library.set_artist_override(&from_name, ArtistOverride::Merge(into.clone()));
                     cx.set_global(PendingMerge(None));
                 }))
                 .item(
-                    PopupMenuItem::new("Cancel merge")
+                    PopupMenuItem::new(tr().artist_merge_cancel.clone())
                         .on_click(|_, _, cx| cx.set_global(PendingMerge(None))),
                 );
         }
         Some(_) => {
             menu = menu.item(
-                PopupMenuItem::new("Cancel merge")
+                PopupMenuItem::new(tr().artist_merge_cancel.clone())
                     .on_click(|_, _, cx| cx.set_global(PendingMerge(None))),
             );
         }
         None => {
             menu = menu.item(
-                PopupMenuItem::new("Merge into another artist\u{2026}").on_click(
-                    move |_, _, cx| cx.set_global(PendingMerge(Some((id, name.clone())))),
-                ),
+                PopupMenuItem::new(tr().artist_merge_start.clone()).on_click(move |_, _, cx| {
+                    cx.set_global(PendingMerge(Some((id, name.clone()))))
+                }),
             );
         }
     }

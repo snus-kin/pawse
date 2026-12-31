@@ -143,6 +143,16 @@ pub struct Strings {
     pub with_artists_t: SharedString,
     /// Track menu: jump to one of the track's artists.
     pub go_to_artist_t: SharedString,
+    // Artist menu: rules for splitting and merging artist names.
+    pub artist_split: SharedString,
+    pub artist_keep_whole_t: SharedString,
+    pub artist_allow_split: SharedString,
+    pub artist_undo_split: SharedString,
+    pub artist_undo_merge_t: SharedString,
+    pub artist_undo_split_of_t: SharedString,
+    pub artist_merge_start: SharedString,
+    pub artist_merge_into_t: SharedString,
+    pub artist_merge_cancel: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,
     pub bio_source: SharedString,
@@ -723,6 +733,22 @@ impl Strings {
         } else {
             fill(&self.size_mb_t, &[&format!("{}", mb.round() as u64)])
         }
+    }
+
+    pub fn artist_keep_whole(&self, name: &str) -> String {
+        fill(&self.artist_keep_whole_t, &[name])
+    }
+
+    pub fn artist_undo_merge(&self, name: &str) -> String {
+        fill(&self.artist_undo_merge_t, &[name])
+    }
+
+    pub fn artist_undo_split_of(&self, name: &str) -> String {
+        fill(&self.artist_undo_split_of_t, &[name])
+    }
+
+    pub fn artist_merge_into(&self, from: &str, into: &str) -> String {
+        fill(&self.artist_merge_into_t, &[from, into])
     }
 
     pub fn go_to_artist(&self, name: &str) -> String {
