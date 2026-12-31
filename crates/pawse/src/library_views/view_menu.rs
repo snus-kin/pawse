@@ -25,6 +25,7 @@ use crate::theme_colors::Colors;
 pub enum ViewMenuTab {
     Albums,
     Artists,
+    Labels,
     Genre,
     Tracks,
 }
@@ -102,6 +103,7 @@ fn menu(tab: ViewMenuTab, scale: f32, cx: &App) -> impl IntoElement + use<> {
     match tab {
         ViewMenuTab::Albums => albums_menu(content, settings, colors),
         ViewMenuTab::Artists => artists_menu(content, settings, colors),
+        ViewMenuTab::Labels => labels_menu(content, settings, colors),
         ViewMenuTab::Genre => genre_menu(content, settings, colors),
         ViewMenuTab::Tracks => tracks_menu(content, settings, colors),
     }
@@ -181,6 +183,20 @@ fn artists_menu(
         .child(separator(colors))
         .child(section_label(s.tag.clone(), colors))
         .child(artist_tag_switch(settings.artists_grouping()))
+}
+
+fn labels_menu(
+    content: Stateful<Div>,
+    settings: &SettingsStore,
+    colors: MenuColors,
+) -> Stateful<Div> {
+    content.child(switch_row(
+        "labels-hide-single",
+        view_menu_strings().hide_single_labels.clone(),
+        settings.labels_hide_single(),
+        colors,
+        SettingsStore::set_labels_hide_single,
+    ))
 }
 
 fn genre_menu(

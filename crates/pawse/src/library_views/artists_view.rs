@@ -81,7 +81,7 @@ impl ArtistRow {
         } else {
             Vec::new()
         };
-        let count_label = tr().n_tracks(summary.track_count).into();
+        let count_label = tr().n_albums(summary.album_count).into();
         let name = if no_metadata {
             tr().no_metadata.clone()
         } else {

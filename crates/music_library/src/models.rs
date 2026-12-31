@@ -86,7 +86,7 @@ pub enum ArtistOverride {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelSummary {
     pub name: String,
-    pub track_count: i64,
+    pub album_count: i64,
     /// Cover art of some of its albums, for a thumbnail.
     pub cover_ids: Vec<i64>,
 }
@@ -183,6 +183,7 @@ pub struct ArtistSummary {
     pub name: String,
     pub sort_name: String,
     pub track_count: i64,
+    pub album_count: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

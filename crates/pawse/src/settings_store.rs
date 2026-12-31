@@ -822,6 +822,8 @@ pub struct UserSettings {
     #[serde(default)]
     pub artists_grouped: bool,
     #[serde(default)]
+    pub labels_hide_single: bool,
+    #[serde(default)]
     pub artists_picture: ArtistPicture,
     #[serde(default = "default_list_layout")]
     pub artists_layout: LibraryLayout,
@@ -964,6 +966,7 @@ impl Default for UserSettings {
             artists_sort: ArtistsSort::default(),
             artists_sort_desc: false,
             artists_grouped: false,
+            labels_hide_single: false,
             artists_picture: ArtistPicture::default(),
             artists_layout: LibraryLayout::List,
             auto_update: true,
@@ -2347,6 +2350,15 @@ impl SettingsStore {
 
     pub fn set_artists_grouped(&mut self, grouped: bool) -> anyhow::Result<()> {
         self.settings.artists_grouped = grouped;
+        self.save()
+    }
+
+    pub fn labels_hide_single(&self) -> bool {
+        self.settings.labels_hide_single
+    }
+
+    pub fn set_labels_hide_single(&mut self, hide: bool) -> anyhow::Result<()> {
+        self.settings.labels_hide_single = hide;
         self.save()
     }
 

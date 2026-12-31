@@ -541,6 +541,9 @@ pub struct Strings {
     pub n_tracks_one: SharedString,
     pub n_tracks_few: SharedString,
     pub n_tracks_other: SharedString,
+    pub n_albums_one: SharedString,
+    pub n_albums_few: SharedString,
+    pub n_albums_other: SharedString,
     pub failed_exclusive_t: SharedString,
     pub native_rate_failed_t: SharedString,
     pub failed_switch_device_t: SharedString,
@@ -639,6 +642,16 @@ impl Strings {
             PluralForm::One => &self.n_tracks_one,
             PluralForm::Few => &self.n_tracks_few,
             PluralForm::Other => &self.n_tracks_other,
+        };
+        fill(template, &[&n.to_string()])
+    }
+
+    /// Album-count label; same plural handling as [`Strings::n_tracks`].
+    pub fn n_albums(&self, n: i64) -> String {
+        let template = match self.plural.form(n) {
+            PluralForm::One => &self.n_albums_one,
+            PluralForm::Few => &self.n_albums_few,
+            PluralForm::Other => &self.n_albums_other,
         };
         fill(template, &[&n.to_string()])
     }

@@ -7300,12 +7300,42 @@ mod tests {
         let labels = lib.labels().unwrap();
         let listed: Vec<_> = labels
             .iter()
-            .map(|l| (l.name.as_str(), l.track_count))
+            .map(|l| (l.name.as_str(), l.album_count))
             .collect();
-        assert_eq!(listed, [("Factory", 1), ("Warp", 2)]);
+        assert_eq!(listed, [("Factory", 1), ("Warp", 1)]);
         let warp = lib.tracks_by_label("Warp").unwrap();
         assert_eq!(warp.len(), 2);
         assert!(lib.tracks_by_label("Nope").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_album_on_several_labels_is_listed_under_each_and_placeholders_are_dropped() {
+        let (lib, _path) = create_test_db();
+        let track = |n: u32, album: &str, label: &str| {
+            let mut t = scan_track(&format!("/m/{n}.flac"), &format!("T{n}"));
+            t.album_title = Some(album.into());
+            t.track_number = Some(n);
+            t.label = Some(label.into());
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track(1, "One", r#"["Warp", "Domino"]"#),
+                track(2, "Two", "Warp; [no label]"),
+                track(3, "Three", "[self-released]"),
+            ],
+        );
+        lib.resolve_album_years().unwrap();
+        let labels: Vec<_> = lib
+            .labels()
+            .unwrap()
+            .into_iter()
+            .map(|l| (l.name, l.album_count))
+            .collect();
+        assert_eq!(labels, [("Domino".to_string(), 1), ("Warp".to_string(), 2)]);
+        assert_eq!(lib.tracks_by_label("Domino").unwrap().len(), 1);
+        assert_eq!(lib.tracks_by_label("Warp").unwrap().len(), 2);
     }
 
     #[test]

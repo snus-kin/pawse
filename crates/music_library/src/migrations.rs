@@ -600,4 +600,17 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         ALTER TABLE remote_tracks ADD COLUMN release_id TEXT;
         "#,
     ),
+    (
+        23,
+        r#"
+        -- An album can sit on several labels; albums.label stays the first, for display.
+        CREATE TABLE album_labels (
+            album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+            label    TEXT NOT NULL,
+            position INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (album_id, label)
+        );
+        CREATE INDEX idx_album_labels_label ON album_labels(label);
+        "#,
+    ),
 ];

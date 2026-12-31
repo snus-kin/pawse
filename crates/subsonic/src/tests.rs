@@ -300,7 +300,7 @@ fn songs_carry_the_label_and_release_of_their_album() {
         _ => failed(0),
     });
     let songs = stub.client("x").songs().unwrap();
-    assert_eq!(songs[0].label.as_deref(), Some("Warp"));
+    assert_eq!(songs[0].label.as_deref(), Some("Warp; Other"));
     assert_eq!(songs[0].release_id.as_deref(), Some("abc"));
     assert_eq!(songs[1].label, None);
     assert_eq!(songs[1].release_id, None);

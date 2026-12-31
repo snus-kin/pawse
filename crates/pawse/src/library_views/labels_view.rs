@@ -21,6 +21,7 @@ use crate::library_views::albums_view::{
 use crate::library_views::cover_grid::{self, MeasuredGrid};
 use crate::localization::{LangChanged, tr};
 use crate::services::Services;
+use crate::settings_store::SettingsStore;
 use crate::theme_colors::Colors;
 
 #[derive(Clone, Debug)]
@@ -46,7 +47,7 @@ impl LabelRow {
             .iter()
             .find_map(|&id| cache.get_small(Some(id), library));
         Self {
-            count_label: tr().n_tracks(summary.track_count).into(),
+            count_label: tr().n_albums(summary.album_count).into(),
             name: summary.name.clone().into(),
             summary,
             cover,
@@ -80,6 +81,7 @@ pub struct LabelsView {
     labels_all: Vec<music_library::LabelSummary>,
     rows: Vec<LabelRow>,
     filter: String,
+    hide_single: bool,
     matcher: Matcher,
     is_scanning: bool,
     grid: Grid,
@@ -88,6 +90,7 @@ pub struct LabelsView {
     scroll_handle: VirtualListScrollHandle,
     _subscription: Subscription,
     _lang_subscription: Subscription,
+    _settings_observer: Subscription,
 }
 
 impl LabelsView {
@@ -130,9 +133,22 @@ impl LabelsView {
             cx.notify();
         });
 
-        Self {
+        let hide_single = cx.global::<SettingsStore>().labels_hide_single();
+        let settings_observer = cx.observe_global::<SettingsStore>(|this, cx| {
+            let hide = cx.global::<SettingsStore>().labels_hide_single();
+            if hide != this.hide_single {
+                this.hide_single = hide;
+                this.recompute_visible(cx);
+                this.scroll_handle
+                    .scroll_to_item(0, gpui::ScrollStrategy::Top);
+                cx.notify();
+            }
+        });
+
+        let mut this = Self {
             labels_all,
             rows,
+            hide_single,
             filter: String::new(),
             matcher: Matcher::new(Config::DEFAULT),
             is_scanning,
@@ -142,7 +158,10 @@ impl LabelsView {
             scroll_handle: VirtualListScrollHandle::new(),
             _subscription: subscription,
             _lang_subscription: lang_subscription,
-        }
+            _settings_observer: settings_observer,
+        };
+        this.recompute_visible(cx);
+        this
     }
 
     fn reload_source(&mut self, cx: &mut Context<Self>) {
@@ -184,19 +203,26 @@ impl LabelsView {
     }
 
     fn recompute_visible(&mut self, cx: &mut Context<Self>) {
+        let hide_single = self.hide_single;
+        let visible: Vec<music_library::LabelSummary> = self
+            .labels_all
+            .iter()
+            .filter(|l| !hide_single || l.album_count > 1)
+            .cloned()
+            .collect();
         let filtered: Vec<music_library::LabelSummary> = if self.filter.is_empty() {
-            self.labels_all.clone()
+            visible
         } else {
             fuzzy_sorted(
                 &mut self.matcher,
                 &self.filter,
-                self.labels_all
+                visible
                     .iter()
                     .enumerate()
                     .map(|(ix, l)| (ix, l.name.as_str())),
             )
             .into_iter()
-            .map(|ix| self.labels_all[ix].clone())
+            .map(|ix| visible[ix].clone())
             .collect()
         };
         let services = cx.global::<Services>();

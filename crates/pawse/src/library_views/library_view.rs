@@ -288,6 +288,7 @@ impl LibraryView {
         match self.stack.last()? {
             NavEntry::Root(LibraryRootTab::Albums) => Some(ViewMenuTab::Albums),
             NavEntry::Root(LibraryRootTab::Artists) => Some(ViewMenuTab::Artists),
+            NavEntry::Root(LibraryRootTab::Labels) => Some(ViewMenuTab::Labels),
             NavEntry::Root(LibraryRootTab::Liked) | NavEntry::PlaylistTracks { .. } => {
                 Some(ViewMenuTab::Tracks)
             }
@@ -690,6 +691,7 @@ mod tests {
             name: id.to_string(),
             sort_name: id.to_string(),
             track_count: 1,
+            album_count: 1,
         })
     }
 

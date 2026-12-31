@@ -209,10 +209,15 @@ fn read_metadata_inner(path: &Path, cache: Option<&CoverCache>) -> anyhow::Resul
 
         year = read_year(tag);
         release_year = read_release_year(tag);
-        label = tag
-            .get_string(&ItemKey::Label)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+        // A multi-valued tag keeps every label, joined the way the library splits them.
+        label = Some(
+            tag.get_strings(&ItemKey::Label)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+        .filter(|s| !s.is_empty());
         release_id = tag
             .get_string(&ItemKey::MusicBrainzReleaseId)
             .map(|s| s.to_string());

@@ -138,33 +138,97 @@ fn membership_ctes(grouping: ArtistGrouping) -> String {
     format!("m AS ({listed}), u AS ({credited})")
 }
 
+/// Fill `album_labels` from the labels the tracks carry: a tag may hold several labels or
+/// a written-out list, placeholders are dropped, and spellings of one label are folded
+/// into the one most albums use. `albums.label` becomes the album's first label.
+fn resolve_album_labels(conn: &Connection) -> Result<()> {
+    let rows: Vec<(i64, String, i64)> = conn
+        .prepare(
+            "SELECT album_id, label, COUNT(*) FROM tracks \
+             WHERE album_id IS NOT NULL AND label IS NOT NULL AND label <> '' \
+             GROUP BY album_id, label",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut parsed: HashMap<String, Vec<String>> = HashMap::new();
+    let mut per_album: HashMap<i64, HashMap<String, i64>> = HashMap::new();
+    for (album, raw, tracks) in rows {
+        let names = parsed
+            .entry(raw.clone())
+            .or_insert_with(|| crate::labels::parse_labels(&raw));
+        for name in names.iter() {
+            *per_album
+                .entry(album)
+                .or_default()
+                .entry(name.clone())
+                .or_default() += tracks;
+        }
+    }
+    let mut albums_with: HashMap<&str, i64> = HashMap::new();
+    for labels in per_album.values() {
+        for name in labels.keys() {
+            *albums_with.entry(name).or_default() += 1;
+        }
+    }
+    let counts: Vec<(String, i64)> = albums_with
+        .into_iter()
+        .map(|(name, n)| (name.to_string(), n))
+        .collect();
+    let replace = crate::labels::rationalise(&counts);
+    conn.execute("DELETE FROM album_labels", [])?;
+    conn.execute("UPDATE albums SET label = NULL WHERE label IS NOT NULL", [])?;
+    let mut insert = conn.prepare(
+        "INSERT OR IGNORE INTO album_labels (album_id, label, position) VALUES (?1, ?2, ?3)",
+    )?;
+    for (album, labels) in per_album {
+        let mut merged: HashMap<String, i64> = HashMap::new();
+        for (name, tracks) in labels {
+            let name = replace.get(&name).cloned().unwrap_or(name);
+            *merged.entry(name).or_default() += tracks;
+        }
+        let mut ordered: Vec<_> = merged.into_iter().collect();
+        ordered.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        for (position, (name, _)) in ordered.iter().enumerate() {
+            insert.execute(rusqlite::params![album, name, position as i64])?;
+        }
+        conn.execute(
+            "UPDATE albums SET label = ?1 WHERE id = ?2",
+            rusqlite::params![ordered[0].0, album],
+        )?;
+    }
+    Ok(())
+}
+
 fn map_artist_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtistSummary> {
     Ok(ArtistSummary {
         id: row.get(0)?,
         name: row.get(1)?,
         sort_name: row.get(2)?,
         track_count: row.get(3)?,
+        album_count: row.get(4)?,
     })
 }
 
-fn no_metadata_artist(track_count: i64) -> ArtistSummary {
+fn no_metadata_artist((track_count, album_count): (i64, i64)) -> ArtistSummary {
     ArtistSummary {
         id: crate::NO_METADATA_ARTIST_ID,
         name: String::new(),
         sort_name: String::new(),
         track_count,
+        album_count,
     }
 }
 
-fn orphan_track_count(conn: &Connection, grouping: ArtistGrouping) -> Result<i64> {
+/// Tracks no artist lists, and the albums they sit on.
+fn orphan_track_count(conn: &Connection, grouping: ArtistGrouping) -> Result<(i64, i64)> {
     let membership = artist_membership_sql(grouping);
     let sql = format!(
-        "WITH m AS ({membership}) SELECT COUNT(*) FROM tracks t \
+        "WITH m AS ({membership}) SELECT COUNT(*), COUNT(DISTINCT t.album_id) FROM tracks t \
          WHERE NOT EXISTS (SELECT 1 FROM m WHERE m.track_id = t.id)"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let count: i64 = stmt.query_row([], |row| row.get(0))?;
-    Ok(count)
+    let counts = stmt.query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(counts)
 }
 
 pub struct SqliteLibrary {
@@ -744,6 +808,7 @@ const CLEAR_CATALOG: &str = "DELETE FROM track_artists; \
     DELETE FROM track_album_artists; \
     DELETE FROM track_genres; \
     DELETE FROM album_artists; \
+    DELETE FROM album_labels; \
     DELETE FROM tracks; \
     DELETE FROM albums; \
     DELETE FROM artists; \
@@ -2272,7 +2337,7 @@ impl LibraryRepository for SqliteLibrary {
             r#"
             SELECT
                 a.id,
-                a.title || ' ' || COALESCE(a.label, '') || ' ' ||
+                a.title || ' ' || COALESCE((SELECT GROUP_CONCAT(label, ' ') FROM album_labels WHERE album_id = a.id), '') || ' ' ||
                 COALESCE(artists_concat.names, '') || ' ' ||
                 COALESCE(track_artists_concat.names, '') || ' ' ||
                 COALESCE(tracks_concat.titles, '')
@@ -2890,28 +2955,7 @@ impl LibraryRepository for SqliteLibrary {
               FROM tracks t WHERE t.album_id = albums.id)",
             [],
         )?;
-        // The label most of an album's tracks carry; a tie goes to the earlier name.
-        conn.execute(
-            "UPDATE albums SET label = \
-             (SELECT t.label FROM tracks t \
-              WHERE t.album_id = albums.id AND t.label IS NOT NULL \
-              GROUP BY t.label ORDER BY COUNT(*) DESC, t.label LIMIT 1)",
-            [],
-        )?;
-        // "K" and "K Records" are one label: use the spelling most albums carry.
-        let counts: Vec<(String, i64)> = conn
-            .prepare(
-                "SELECT label, COUNT(*) FROM albums WHERE label IS NOT NULL AND label <> '' \
-                 GROUP BY label",
-            )?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<std::result::Result<_, _>>()?;
-        for (variant, wanted) in crate::labels::rationalise(&counts) {
-            conn.execute(
-                "UPDATE albums SET label = ?1 WHERE label = ?2",
-                [wanted, variant],
-            )?;
-        }
+        resolve_album_labels(&conn)?;
         Ok(())
     }
 
@@ -3087,24 +3131,22 @@ impl LibraryRepository for SqliteLibrary {
     fn labels(&self) -> Result<Vec<crate::LabelSummary>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare_cached(
-            "SELECT a.label, COUNT(t.id) FROM albums a \
-             LEFT JOIN tracks t ON t.album_id = a.id \
-             WHERE a.label IS NOT NULL AND a.label <> '' \
-             GROUP BY a.label ORDER BY a.label COLLATE NOCASE",
+            "SELECT label, COUNT(*) FROM album_labels \
+             GROUP BY label ORDER BY label COLLATE NOCASE",
         )?;
         let mut labels: Vec<crate::LabelSummary> = stmt
             .query_map([], |row| {
                 Ok(crate::LabelSummary {
                     name: row.get(0)?,
-                    track_count: row.get(1)?,
+                    album_count: row.get(1)?,
                     cover_ids: Vec::new(),
                 })
             })?
             .collect::<std::result::Result<_, _>>()?;
         let mut covers = conn.prepare_cached(
-            "SELECT label, cover_art_id FROM albums \
-             WHERE label IS NOT NULL AND label <> '' AND cover_art_id IS NOT NULL \
-             ORDER BY label, id",
+            "SELECT l.label, a.cover_art_id FROM album_labels l \
+             JOIN albums a ON a.id = l.album_id \
+             WHERE a.cover_art_id IS NOT NULL ORDER BY l.label, a.id",
         )?;
         let mut by_label: HashMap<String, Vec<i64>> = HashMap::new();
         for row in covers.query_map([], |row| {
@@ -3124,11 +3166,9 @@ impl LibraryRepository for SqliteLibrary {
 
     fn has_labels(&self) -> Result<bool> {
         let conn = self.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM albums WHERE label IS NOT NULL AND label <> '')",
-            [],
-            |row| row.get(0),
-        )
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM album_labels)", [], |row| {
+            row.get(0)
+        })
         .map_err(LibraryError::Database)
     }
 
@@ -3139,7 +3179,7 @@ impl LibraryRepository for SqliteLibrary {
              JOIN albums al ON al.id = t.album_id \
              LEFT JOIN album_artists aa ON aa.album_id = al.id AND aa.position = 0 \
              LEFT JOIN artists art ON art.id = aa.artist_id \
-             WHERE al.label = ?1 \
+             WHERE al.id IN (SELECT album_id FROM album_labels WHERE label = ?1) \
              ORDER BY art.sort_name COLLATE NOCASE, COALESCE(al.year, 0), al.title COLLATE NOCASE, \
                       t.album_id, t.disc_number, t.track_number, t.title",
         );
@@ -3246,9 +3286,11 @@ impl LibraryRepository for SqliteLibrary {
         let ctes = membership_ctes(grouping);
         let sql = format!(
             "WITH {ctes} \
-             SELECT a.id, a.name, a.sort_name, COUNT(DISTINCT u.track_id) AS track_count \
+             SELECT a.id, a.name, a.sort_name, COUNT(DISTINCT u.track_id) AS track_count, \
+                    COUNT(DISTINCT t.album_id) \
              FROM artists a \
              JOIN u ON u.artist_id = a.id \
+             JOIN tracks t ON t.id = u.track_id \
              WHERE a.id IN (SELECT artist_id FROM m) \
              GROUP BY a.id \
              HAVING track_count > 0 \
@@ -3259,9 +3301,9 @@ impl LibraryRepository for SqliteLibrary {
         let mut artists = rows
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(LibraryError::Database)?;
-        let orphan_count = orphan_track_count(&conn, grouping)?;
-        if orphan_count > 0 {
-            artists.push(no_metadata_artist(orphan_count));
+        let orphans = orphan_track_count(&conn, grouping)?;
+        if orphans.0 > 0 {
+            artists.push(no_metadata_artist(orphans));
         }
         Ok(artists)
     }
@@ -3269,15 +3311,17 @@ impl LibraryRepository for SqliteLibrary {
     fn artist_summary(&self, id: i64, grouping: ArtistGrouping) -> Result<Option<ArtistSummary>> {
         let conn = self.conn.lock().unwrap();
         if id == crate::NO_METADATA_ARTIST_ID {
-            let orphan_count = orphan_track_count(&conn, grouping)?;
-            return Ok((orphan_count > 0).then(|| no_metadata_artist(orphan_count)));
+            let orphans = orphan_track_count(&conn, grouping)?;
+            return Ok((orphans.0 > 0).then(|| no_metadata_artist(orphans)));
         }
         let ctes = membership_ctes(grouping);
         let sql = format!(
             "WITH {ctes} \
-             SELECT a.id, a.name, a.sort_name, COUNT(DISTINCT u.track_id) AS track_count \
+             SELECT a.id, a.name, a.sort_name, COUNT(DISTINCT u.track_id) AS track_count, \
+                    COUNT(DISTINCT t.album_id) \
              FROM artists a \
              JOIN u ON u.artist_id = a.id \
+             JOIN tracks t ON t.id = u.track_id \
              WHERE a.id = ?1 AND EXISTS (SELECT 1 FROM m WHERE m.artist_id = a.id) \
              GROUP BY a.id \
              HAVING track_count > 0"

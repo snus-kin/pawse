@@ -44,6 +44,97 @@ pub fn label_key(name: &str) -> String {
     words.join(" ")
 }
 
+/// Placeholders people put where a label should be.
+fn is_junk(name: &str) -> bool {
+    let plain: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    const EXACT: [&str; 14] = [
+        "",
+        "none",
+        "n a",
+        "na",
+        "unknown",
+        "unknown label",
+        "unsigned",
+        "independent",
+        "indie",
+        "diy",
+        "label",
+        "various",
+        "self",
+        "nolabel",
+    ];
+    const PREFIX: [&str; 5] = [
+        "no label",
+        "not on label",
+        "self released",
+        "self release",
+        "self published",
+    ];
+    EXACT.contains(&plain.as_str()) || PREFIX.iter().any(|p| plain.starts_with(p))
+}
+
+/// The labels in a tag value: one name, several split on ";", or a list written out as
+/// `["A", "B"]` / `['A', 'B']` / `[A, B]`. Placeholders such as "[no label]" and
+/// "[self-released]" are dropped, and so are repeats.
+pub fn parse_labels(raw: &str) -> Vec<String> {
+    let raw = raw.trim();
+    let parts: Vec<String> = match raw.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+        Some(inner) => split_list(inner),
+        None => raw.split(';').map(|p| p.trim().to_string()).collect(),
+    };
+    let mut seen = std::collections::HashSet::new();
+    parts
+        .into_iter()
+        .filter(|p| !is_junk(p) && seen.insert(label_key(p)))
+        .collect()
+}
+
+/// Comma-separated items, each optionally quoted; a comma inside quotes stays.
+fn split_list(inner: &str) -> Vec<String> {
+    let chars: Vec<char> = inner.chars().collect();
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        let mut item = String::new();
+        if i < chars.len() && (chars[i] == '"' || chars[i] == '\'') {
+            let quote = chars[i];
+            i += 1;
+            // Closes at a quote followed by a comma or the end.
+            while i < chars.len() {
+                if chars[i] == quote {
+                    let mut j = i + 1;
+                    while j < chars.len() && chars[j].is_whitespace() {
+                        j += 1;
+                    }
+                    if j >= chars.len() || chars[j] == ',' {
+                        i = j;
+                        break;
+                    }
+                }
+                item.push(chars[i]);
+                i += 1;
+            }
+        }
+        while i < chars.len() && chars[i] != ',' {
+            item.push(chars[i]);
+            i += 1;
+        }
+        i += 1;
+        items.push(item.trim().to_string());
+    }
+    items
+}
+
 /// For each spelling that has a more usual twin, the spelling to use instead. The most
 /// used spelling wins; on a tie the longer, fuller name does.
 pub fn rationalise(counts: &[(String, i64)]) -> HashMap<String, String> {
@@ -102,5 +193,29 @@ mod tests {
         );
         assert!(!replace.contains_key("Warp"));
         assert!(!replace.contains_key("K Records"));
+    }
+
+    #[test]
+    fn list_shaped_labels_split_and_placeholders_drop() {
+        assert_eq!(parse_labels("Warp"), ["Warp"]);
+        assert_eq!(parse_labels("Warp; Domino"), ["Warp", "Domino"]);
+        assert_eq!(
+            parse_labels(r#"["this", "is", "each"]"#),
+            ["this", "is", "each"]
+        );
+        assert_eq!(
+            parse_labels("['Sub Pop', 'K Records']"),
+            ["Sub Pop", "K Records"]
+        );
+        assert_eq!(parse_labels("[Warp, Domino]"), ["Warp", "Domino"]);
+        assert_eq!(parse_labels(r#"["Hello, Inc", "X"]"#), ["Hello, Inc", "X"]);
+        assert_eq!(parse_labels("[PIAS]"), ["PIAS"]);
+        assert!(parse_labels("[no label]").is_empty());
+        assert!(parse_labels("[Self-Released]").is_empty());
+        assert!(parse_labels("Not On Label (Foo Self-released)").is_empty());
+        assert_eq!(
+            parse_labels(r#"["Warp", "[no label]", "warp records"]"#),
+            ["Warp"]
+        );
     }
 }

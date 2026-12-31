@@ -303,11 +303,13 @@ impl Client {
             }
             offset += batch.len();
             for album in batch {
-                let label = album
+                let names: Vec<String> = album
                     .record_labels
                     .into_iter()
                     .map(|named| named.name.trim().to_string())
-                    .find(|name| !name.is_empty());
+                    .filter(|name| !name.is_empty())
+                    .collect();
+                let label = (!names.is_empty()).then(|| names.join("; "));
                 let release = album.music_brainz_id.filter(|id| !id.trim().is_empty());
                 if label.is_some() || release.is_some() {
                     found.insert(album.id, (label, release));
