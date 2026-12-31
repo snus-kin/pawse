@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, IntoElement, ParentElement, StatefulInteractiveElement, Window, div, px,
+    App, ElementId, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::{
     WindowExt,
@@ -246,4 +246,44 @@ pub fn play_album_next_button(
 pub fn append_album_to_queue(album_id: i64, cx: &mut App) {
     let tracks = cx.global::<Services>().library.tracks_for_album(album_id);
     append_tracks_to_queue(tracks.into_iter().map(Rc::new).collect(), cx);
+}
+
+/// Play / add-to-queue buttons for one disc of an album.
+pub fn disc_queue_buttons(disc: i32, tracks: Vec<Rc<Track>>, cx: &App) -> impl IntoElement {
+    let (size, icon, fg, hover) = (26., 16., Colors::muted_foreground(cx), Colors::muted(cx));
+    let play_tracks = tracks.clone();
+    gpui_component::h_flex()
+        .gap_1()
+        .child(
+            row_icon_button(
+                ElementId::NamedInteger("play-disc".into(), disc as u64),
+                size,
+                "icons/play.svg",
+                icon,
+                fg,
+                hover,
+                false,
+            )
+            .tooltip(|window, cx| Tooltip::new(tr().play.clone()).build(window, cx))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                play_all(play_tracks.clone(), window, cx);
+            }),
+        )
+        .child(
+            row_icon_button(
+                ElementId::NamedInteger("add-disc-to-queue".into(), disc as u64),
+                size,
+                "icons/add-queue.svg",
+                icon,
+                fg,
+                hover,
+                false,
+            )
+            .tooltip(|window, cx| Tooltip::new(tr().add_to_queue.clone()).build(window, cx))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                append_tracks_to_queue(tracks.clone(), cx);
+            }),
+        )
 }

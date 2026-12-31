@@ -18,7 +18,7 @@ use gpui_component::{
 use crate::theme_colors::Colors;
 use crate::track_list::{
     LIKE_ROW_GROUP, RowButtonColors, TrackRowBase, add_to_playlist_button, add_to_queue_button,
-    fmt_track_num, like_button, track_duration,
+    disc_queue_buttons, fmt_track_num, like_button, track_duration,
 };
 use gpui_component::menu::ContextMenuExt;
 use nucleo_matcher::{Config, Matcher};
@@ -45,7 +45,7 @@ const ALBUM_INFO_GAP: f32 = 20.;
 enum TrackItem {
     TopPadding,
     AlbumInfo,
-    DiscHeader(SharedString, bool),
+    DiscHeader(SharedString, bool, i32),
     Track(usize),
 }
 
@@ -290,6 +290,7 @@ impl TracksView {
                     items.push(TrackItem::DiscHeader(
                         strings.disc(current_disc as u32).into(),
                         gap,
+                        current_disc,
                     ));
                     let extra = if gap { DISC_HEADER_GAP } else { 0. };
                     item_sizes_vec.push(size(px(0.), px(DISC_HEADER_HEIGHT + extra + 1.)));
@@ -392,8 +393,21 @@ impl Render for TracksView {
                                     div().w_full().h(px(TOP_PADDING)).into_any_element()
                                 }
                                 TrackItem::AlbumInfo => view.album_info.clone().into_any_element(),
-                                TrackItem::DiscHeader(disc, gap) => {
-                                    track_disc_header(disc.clone(), *gap, p.border, p.muted_fg)
+                                TrackItem::DiscHeader(label, gap, disc) => {
+                                    // Whole disc, not just the filtered rows.
+                                    let tracks = view
+                                        .tracks_all
+                                        .iter()
+                                        .filter(|t| t.disc_number == *disc)
+                                        .cloned()
+                                        .collect();
+                                    track_disc_header(
+                                        label.clone(),
+                                        *gap,
+                                        p.border,
+                                        p.muted_fg,
+                                        disc_queue_buttons(*disc, tracks, cx),
+                                    )
                                 }
                                 TrackItem::Track(track_ix) => track_row(view, *track_ix, &p, cx),
                             })
@@ -412,6 +426,7 @@ fn track_disc_header(
     gap: bool,
     border: gpui::Hsla,
     muted_fg: gpui::Hsla,
+    buttons: impl IntoElement,
 ) -> gpui::AnyElement {
     let extra = if gap { DISC_HEADER_GAP } else { 0. };
     h_flex()
@@ -420,6 +435,7 @@ fn track_disc_header(
         .px_4()
         .pb_2()
         .items_end()
+        .justify_between()
         .border_b(px(1.))
         .border_color(border)
         .child(
@@ -429,6 +445,7 @@ fn track_disc_header(
                 .text_color(muted_fg)
                 .child(disc),
         )
+        .child(buttons)
         .into_any_element()
 }
 
