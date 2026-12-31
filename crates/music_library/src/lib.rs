@@ -4466,6 +4466,24 @@ mod tests {
     }
 
     #[test]
+    fn a_server_albums_label_and_release_reach_the_catalog() {
+        let (lib, _path) = create_test_db();
+        let source = server(&lib);
+        let mut song = remote_song("s1", "Remote");
+        song.label = Some("Warp".into());
+        song.release_id = Some("ABC-1".into());
+        lib.apply_remote_listing(source, &[song]).unwrap();
+        scan(&lib, vec![]);
+        lib.resolve_album_years().unwrap();
+        let albums = lib.albums().unwrap();
+        assert_eq!(albums[0].label, "Warp");
+        assert_eq!(
+            lib.album_release_id(albums[0].id).unwrap().as_deref(),
+            Some("abc-1")
+        );
+    }
+
+    #[test]
     fn a_server_copy_of_a_local_file_is_one_track_not_two() {
         let (lib, path) = create_test_db();
         lib.reconcile_local_sources(&folders(&["/music"])).unwrap();

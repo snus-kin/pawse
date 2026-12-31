@@ -593,4 +593,11 @@ pub const MIGRATIONS: &[(i32, &str)] = &[
         ALTER TABLE albums ADD COLUMN label TEXT;
         "#,
     ),
+    (
+        22,
+        r#"
+        ALTER TABLE remote_tracks ADD COLUMN label TEXT;
+        ALTER TABLE remote_tracks ADD COLUMN release_id TEXT;
+        "#,
+    ),
 ];

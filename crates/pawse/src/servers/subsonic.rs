@@ -288,6 +288,8 @@ fn song(song: subsonic::Song) -> RemoteSong {
         cover_hash: None,
         start_offset_ms: None,
         gain_db: None,
+        label: song.label,
+        release_id: song.release_id,
         added_at: song.created.as_deref().and_then(unix_seconds),
         play_count: song.play_count,
         last_played_at: song.played.as_deref().and_then(unix_seconds),

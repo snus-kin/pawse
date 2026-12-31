@@ -283,6 +283,30 @@ fn songs_page_through_search3_until_an_empty_page() {
 }
 
 #[test]
+fn songs_carry_the_label_and_release_of_their_album() {
+    let stub = Stub::start(|method, params| match method {
+        "search3" if params["songOffset"] == "0" => {
+            ok(serde_json::json!({"searchResult3": {"song": [
+                {"id": "1", "title": "One", "albumId": "a1"},
+                {"id": "2", "title": "Two", "albumId": "a2"},
+            ]}}))
+        }
+        "search3" => ok(serde_json::json!({"searchResult3": {}})),
+        "getAlbumList2" if params["offset"] != "0" => ok(serde_json::json!({"albumList2": {}})),
+        "getAlbumList2" => ok(serde_json::json!({"albumList2": {"album": [
+            {"id": "a1", "recordLabels": [{"name": "Warp"}, {"name": "Other"}], "musicBrainzId": "abc"},
+            {"id": "a2", "recordLabels": []},
+        ]}})),
+        _ => failed(0),
+    });
+    let songs = stub.client("x").songs().unwrap();
+    assert_eq!(songs[0].label.as_deref(), Some("Warp"));
+    assert_eq!(songs[0].release_id.as_deref(), Some("abc"));
+    assert_eq!(songs[1].label, None);
+    assert_eq!(songs[1].release_id, None);
+}
+
+#[test]
 fn an_empty_search_falls_back_to_walking_albums_and_accepts_numeric_ids() {
     let stub = Stub::start(|method, params| match method {
         "search3" => ok(serde_json::json!({"searchResult3": {}})),

@@ -1,5 +1,5 @@
-use std::collections::HashSet;
 use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -80,6 +80,13 @@ pub struct Song {
     pub content_type: Option<String>,
     #[serde(default, deserialize_with = "lenient::opt_id")]
     pub cover_art: Option<String>,
+    #[serde(default, deserialize_with = "lenient::opt_id")]
+    pub album_id: Option<String>,
+    /// The album's record label and MusicBrainz release, filled in from the album list.
+    #[serde(skip)]
+    pub label: Option<String>,
+    #[serde(skip)]
+    pub release_id: Option<String>,
     #[serde(default, deserialize_with = "lenient::number")]
     pub bit_rate: Option<u32>,
     #[serde(default, deserialize_with = "lenient::opt_text")]
@@ -175,6 +182,18 @@ pub struct Playlist {
     pub readonly: bool,
 }
 
+/// What an album entry carries beyond its id, in servers that follow OpenSubsonic.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AlbumExtra {
+    #[serde(deserialize_with = "lenient::id")]
+    id: String,
+    #[serde(default, deserialize_with = "lenient::list")]
+    record_labels: Vec<Named>,
+    #[serde(default, deserialize_with = "lenient::opt_text")]
+    music_brainz_id: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct AlbumRef {
     #[serde(deserialize_with = "lenient::id")]
@@ -243,7 +262,62 @@ impl Client {
         self.json("ping", &[]).map(|_| ())
     }
 
+    /// The songs, each with the label and MusicBrainz release of its album when the server
+    /// lists them. The album list is only an extra: a server without it gives plain songs.
     pub fn songs(&self) -> Result<Vec<Song>, Error> {
+        let mut songs = self.songs_without_album_info()?;
+        match self.album_extras() {
+            Ok(extras) => {
+                for song in &mut songs {
+                    if let Some((label, release)) =
+                        song.album_id.as_ref().and_then(|id| extras.get(id))
+                    {
+                        song.label = label.clone();
+                        song.release_id = release.clone();
+                    }
+                }
+            }
+            Err(e) => log::info!("subsonic: no album labels ({e})"),
+        }
+        Ok(songs)
+    }
+
+    /// Album id to (record label, MusicBrainz release id), for the albums that have either.
+    fn album_extras(&self) -> Result<HashMap<String, (Option<String>, Option<String>)>, Error> {
+        let mut found = HashMap::new();
+        let size = self.page_size.to_string();
+        let mut offset = 0usize;
+        for _ in 0..MAX_PAGES {
+            let offset_text = offset.to_string();
+            let response = self.json(
+                "getAlbumList2",
+                &[
+                    ("type", "alphabeticalByName"),
+                    ("size", &size),
+                    ("offset", &offset_text),
+                ],
+            )?;
+            let batch: Vec<AlbumExtra> = list_at(&response, &["albumList2", "album"])?;
+            if batch.is_empty() {
+                break;
+            }
+            offset += batch.len();
+            for album in batch {
+                let label = album
+                    .record_labels
+                    .into_iter()
+                    .map(|named| named.name.trim().to_string())
+                    .find(|name| !name.is_empty());
+                let release = album.music_brainz_id.filter(|id| !id.trim().is_empty());
+                if label.is_some() || release.is_some() {
+                    found.insert(album.id, (label, release));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn songs_without_album_info(&self) -> Result<Vec<Song>, Error> {
         let search_error = match self.search_all() {
             Ok(songs) if !songs.is_empty() => return Ok(songs),
             Ok(_) => None,

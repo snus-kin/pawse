@@ -766,15 +766,16 @@ const IDENTITY_BINDINGS: &str = "SELECT b.id, b.item_id, b.source_id, s.kind = '
 const UPSERT_REMOTE_TRACK: &str = "INSERT INTO remote_tracks \
     (binding_id, title, artist, album, album_artist, track_number, disc_number, year, genre, \
      duration_ms, size, suffix, content_type, bitrate, cover_key, cover_hash, updated_at, \
-     gain_db) \
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
+     gain_db, label, release_id) \
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20) \
     ON CONFLICT(binding_id) DO UPDATE SET title = excluded.title, artist = excluded.artist, \
     album = excluded.album, album_artist = excluded.album_artist, \
     track_number = excluded.track_number, disc_number = excluded.disc_number, \
     year = excluded.year, genre = excluded.genre, duration_ms = excluded.duration_ms, \
     size = excluded.size, suffix = excluded.suffix, content_type = excluded.content_type, \
     bitrate = excluded.bitrate, cover_key = excluded.cover_key, \
-    cover_hash = excluded.cover_hash, updated_at = excluded.updated_at \
+    cover_hash = excluded.cover_hash, updated_at = excluded.updated_at, \
+    label = excluded.label, release_id = excluded.release_id \
     WHERE remote_tracks.title IS NOT excluded.title OR remote_tracks.artist IS NOT excluded.artist \
     OR remote_tracks.album IS NOT excluded.album \
     OR remote_tracks.album_artist IS NOT excluded.album_artist \
@@ -785,7 +786,9 @@ const UPSERT_REMOTE_TRACK: &str = "INSERT INTO remote_tracks \
     OR remote_tracks.suffix IS NOT excluded.suffix \
     OR remote_tracks.content_type IS NOT excluded.content_type \
     OR remote_tracks.bitrate IS NOT excluded.bitrate \
-    OR remote_tracks.cover_hash IS NOT excluded.cover_hash";
+    OR remote_tracks.cover_hash IS NOT excluded.cover_hash \
+    OR remote_tracks.label IS NOT excluded.label \
+    OR remote_tracks.release_id IS NOT excluded.release_id";
 
 const REMOTE_BINDING_IS_CUE: &str = "(b.start_offset_ms > 0 OR EXISTS (SELECT 1 FROM media_bindings o \
     WHERE o.source_key = b.source_key AND o.start_offset_ms > 0 AND o.source_id = b.source_id))";
@@ -798,7 +801,7 @@ const PROJECTABLE_REMOTE_TRACKS: &str = "WITH cue_files AS MATERIALIZED (\
     SELECT b.item_id, b.source_id, b.source_key, \
     rt.title, rt.artist, rt.album, rt.album_artist, rt.track_number, rt.disc_number, rt.year, \
     rt.genre, rt.duration_ms, rt.suffix, rt.content_type, rt.bitrate, rt.cover_hash, \
-    b.start_offset_ms, {cue} \
+    b.start_offset_ms, {cue}, rt.label, rt.release_id \
     FROM remote_tracks rt JOIN media_bindings b ON b.id = rt.binding_id \
     JOIN sources s ON s.id = b.source_id \
     WHERE b.present = 1 AND s.enabled = 1 AND s.available = 1 \
@@ -1158,6 +1161,8 @@ fn upsert_remote_track(conn: &Connection, binding_id: i64, song: &RemoteSong) ->
             song.cover_hash,
             unix_now(),
             song.gain_db.map(f64::from),
+            song.label,
+            song.release_id,
         ],
     )?;
     conn.execute(
@@ -5523,9 +5528,9 @@ impl ScanSession {
                         track_number: row.get(7)?,
                         disc_number: row.get(8)?,
                         year: row.get(9)?,
-                        release_id: None,
+                        release_id: row.get(19)?,
                         release_year: None,
-                        label: None,
+                        label: row.get(18)?,
                         genres: crate::genres::normalize_genres(genre.as_deref().into_iter()),
                         duration_ms: duration_ms.map(|d| d.max(0) as u64),
                         cover_hash: row.get(15)?,

@@ -247,6 +247,9 @@ pub struct SourceSummary {
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct RemoteSong {
+    /// The record label and MusicBrainz release, when the server knows them for the album.
+    pub label: Option<String>,
+    pub release_id: Option<String>,
     pub key: String,
     pub title: String,
     pub artist: Option<String>,

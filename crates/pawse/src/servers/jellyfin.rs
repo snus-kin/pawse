@@ -237,6 +237,8 @@ fn song(item: jellyfin::Item) -> RemoteSong {
         cover_key: item.cover_key().map(str::to_string),
         cover_hash: None,
         gain_db: item.normalization_gain.map(|gain| gain as f32),
+        label: None,
+        release_id: None,
         key: item.id,
         start_offset_ms: None,
         added_at: item.date_created.as_deref().and_then(unix_seconds),

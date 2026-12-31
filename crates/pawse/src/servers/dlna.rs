@@ -103,6 +103,8 @@ fn song(item: dlna::Item) -> Option<RemoteSong> {
         cover_hash: None,
         start_offset_ms: None,
         gain_db: None,
+        label: None,
+        release_id: None,
         added_at: None,
         play_count: None,
         last_played_at: None,
