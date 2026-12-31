@@ -397,6 +397,20 @@ fn starred_songs_and_cover_art() {
 }
 
 #[test]
+fn a_scan_is_started_quick_or_full() {
+    let stub = Stub::start(|method, params| match method {
+        "startScan" => {
+            let full = params.get("fullScan").map(String::as_str);
+            ok(serde_json::json!({"scanStatus": {"scanning": true, "count": 0, "full": full}}))
+        }
+        _ => failed(70),
+    });
+    let client = stub.client("x");
+    client.start_scan(false).unwrap();
+    client.start_scan(true).unwrap();
+}
+
+#[test]
 fn playlists_keep_their_order_and_only_hand_made_own_ones_are_mine() {
     let stub = Stub::start(|method, params| match method {
         "getPlaylists" => ok(serde_json::json!({"playlists": {"playlist": [

@@ -302,6 +302,13 @@ impl Client {
             .map(|_| ())
     }
 
+    /// Ask the server to rescan its library. The server decides how much: Navidrome's
+    /// is incremental, so only folders that changed since the last scan are read.
+    pub fn start_scan(&self, full: bool) -> Result<(), Error> {
+        let params: &[(&str, &str)] = if full { &[("fullScan", "true")] } else { &[] };
+        self.json("startScan", params).map(|_| ())
+    }
+
     pub fn set_starred(&self, song_id: &str, starred: bool) -> Result<(), Error> {
         let method = if starred { "star" } else { "unstar" };
         self.json(method, &[("id", song_id)]).map(|_| ())

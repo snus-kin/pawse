@@ -153,6 +153,13 @@ pub struct Strings {
     pub artist_merge_start: SharedString,
     pub artist_merge_into_t: SharedString,
     pub artist_merge_cancel: SharedString,
+    // Album and artist menu: have a media server look for changes in its library.
+    pub server_rescan: SharedString,
+    pub server_rescan_started_t: SharedString,
+    pub server_rescan_failed_t: SharedString,
+    /// Server settings: have the media server scan its own library.
+    pub server_scan_quick: SharedString,
+    pub server_scan_full: SharedString,
     pub cover_copy: SharedString,
     pub cover_save: SharedString,
     pub bio_source: SharedString,
@@ -749,6 +756,14 @@ impl Strings {
 
     pub fn artist_merge_into(&self, from: &str, into: &str) -> String {
         fill(&self.artist_merge_into_t, &[from, into])
+    }
+
+    pub fn server_rescan_started(&self, server: &str) -> String {
+        fill(&self.server_rescan_started_t, &[server])
+    }
+
+    pub fn server_rescan_failed(&self, server: &str) -> String {
+        fill(&self.server_rescan_failed_t, &[server])
     }
 
     pub fn go_to_artist(&self, name: &str) -> String {

@@ -157,10 +157,11 @@ pub fn item_menu(menu: PopupMenu, target: MenuTarget, cx: &App) -> PopupMenu {
                 .on_click(move |_, _, cx| append_tracks_to_queue(target.tracks(cx), cx)),
         );
     match target {
-        MenuTarget::Album(id) | MenuTarget::ResumeAlbum(id) => {
-            cover_items(menu.separator(), CoverSource::Album(id), true)
-        }
-        MenuTarget::Artist(id) => artist_name_items(menu, id, cx),
+        MenuTarget::Album(id) | MenuTarget::ResumeAlbum(id) => server_rescan_item(
+            cover_items(menu.separator(), CoverSource::Album(id), true),
+            cx,
+        ),
+        MenuTarget::Artist(id) => server_rescan_item(artist_name_items(menu, id, cx), cx),
     }
 }
 
@@ -296,4 +297,26 @@ fn artist_name_items(menu: PopupMenu, id: i64, cx: &App) -> PopupMenu {
         }
     }
     menu
+}
+
+/// "Ask server to rescan", for each Subsonic server. The API has no way to scan one
+/// folder, so it is the whole library; Navidrome only reads what changed since its last scan.
+fn server_rescan_item(menu: PopupMenu, cx: &App) -> PopupMenu {
+    let servers: Vec<_> = cx
+        .global::<SettingsStore>()
+        .subsonic_servers()
+        .iter()
+        .map(crate::remote_settings::subsonic_remote)
+        .collect();
+    if servers.is_empty() {
+        return menu;
+    }
+    menu.separator()
+        .item(
+            PopupMenuItem::new(tr().server_rescan.clone()).on_click(move |_, _, cx| {
+                for server in servers.clone() {
+                    crate::remote_settings::run_server_scan(server, false, cx);
+                }
+            }),
+        )
 }

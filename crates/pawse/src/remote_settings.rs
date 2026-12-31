@@ -338,6 +338,8 @@ struct Ids {
     scrobbling: &'static str,
     remove: &'static str,
     connect: &'static str,
+    scan_quick: &'static str,
+    scan_full: &'static str,
 }
 
 fn ids(kind: ServerKind) -> Ids {
@@ -347,6 +349,8 @@ fn ids(kind: ServerKind) -> Ids {
             sync: "jellyfin-sync",
             scrobbling: "jellyfin-scrobbling",
             remove: "jellyfin-remove",
+            scan_quick: "jellyfin-scan-quick",
+            scan_full: "jellyfin-scan-full",
             connect: "jellyfin-connect",
         },
         ServerKind::Subsonic => Ids {
@@ -354,6 +358,8 @@ fn ids(kind: ServerKind) -> Ids {
             sync: "subsonic-sync",
             scrobbling: "subsonic-scrobbling",
             remove: "subsonic-remove",
+            scan_quick: "subsonic-scan-quick",
+            scan_full: "subsonic-scan-full",
             connect: "subsonic-connect",
         },
         ServerKind::Dlna => Ids {
@@ -361,6 +367,8 @@ fn ids(kind: ServerKind) -> Ids {
             sync: "dlna-sync",
             scrobbling: "dlna-scrobbling",
             remove: "dlna-remove",
+            scan_quick: "dlna-scan-quick",
+            scan_full: "dlna-scan-full",
             connect: "dlna-connect",
         },
         ServerKind::Torrent => Ids {
@@ -368,6 +376,8 @@ fn ids(kind: ServerKind) -> Ids {
             sync: "torrent-sync",
             scrobbling: "torrent-scrobbling",
             remove: "torrent-remove",
+            scan_quick: "torrent-scan-quick",
+            scan_full: "torrent-scan-full",
             connect: "torrent-add",
         },
     }
@@ -402,6 +412,7 @@ pub fn server_list(state: &LibrarySources, kind: ServerKind, cx: &App) -> Option
         };
         let syncing = row.status == ServerStatus::Syncing;
         let for_sync = row.server.clone();
+        let for_scan = row.server.clone();
         let for_remove = row.server.clone();
         let web_url = row.server.config.web_url().map(str::to_string);
         list = list.child(
@@ -456,6 +467,25 @@ pub fn server_list(state: &LibrarySources, kind: ServerKind, cx: &App) -> Option
                                     .disabled(syncing)
                                     .on_click(move |_, _, cx| {
                                         update_sources(std::slice::from_ref(&for_sync), false, cx);
+                                    }),
+                            )
+                        })
+                        .when(kind == ServerKind::Subsonic, |row| {
+                            let (quick, full) = (for_scan.clone(), for_scan.clone());
+                            row.child(
+                                Button::new((ids.scan_quick, ix))
+                                    .small()
+                                    .label(tr().server_scan_quick.clone())
+                                    .on_click(move |_, _, cx| {
+                                        run_server_scan(quick.clone(), false, cx)
+                                    }),
+                            )
+                            .child(
+                                Button::new((ids.scan_full, ix))
+                                    .small()
+                                    .label(tr().server_scan_full.clone())
+                                    .on_click(move |_, _, cx| {
+                                        run_server_scan(full.clone(), true, cx)
                                     }),
                             )
                         })
@@ -612,4 +642,31 @@ pub fn server_group(
     SettingGroup::new()
         .title(SharedString::from(kind.title()))
         .item(item)
+}
+
+/// Ask the media server to scan its own library, and say how it went.
+pub(crate) fn run_server_scan(server: RemoteServer, full: bool, cx: &mut App) {
+    let client = server.config.client();
+    cx.spawn(async move |cx| {
+        let outcome = net_runtime::unblock(move || client.start_scan(full)).await;
+        if let Err(e) = &outcome {
+            log::warn!("server scan on {} failed: {e}", server.name);
+        }
+        cx.update(|cx| {
+            use gpui_component::WindowExt;
+            use gpui_component::notification::Notification;
+            let Some(handle) = crate::active_main_window(cx) else {
+                return;
+            };
+            let _ = handle.update(cx, |_, window, cx| {
+                let notification = match &outcome {
+                    Ok(()) => Notification::info(tr().server_rescan_started(&server.name)),
+                    Err(_) => Notification::error(tr().server_rescan_failed(&server.name)),
+                };
+                window.push_notification(notification, cx);
+            });
+        })
+        .ok();
+    })
+    .detach();
 }

@@ -69,6 +69,10 @@ impl ServerClient for Subsonic {
         self.0.now_playing(key).map_err(error)
     }
 
+    fn start_scan(&self, full: bool) -> Result<(), RemoteError> {
+        self.0.start_scan(full).map_err(error)
+    }
+
     fn set_favorite(&self, key: &str, favorite: bool) -> Result<(), RemoteError> {
         self.0.set_starred(key, favorite).map_err(error)
     }

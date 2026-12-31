@@ -273,6 +273,10 @@ pub trait ServerClient: Send + Sync {
     fn set_favorite(&self, _key: &str, _favorite: bool) -> Result<(), RemoteError> {
         Err(unsupported())
     }
+    /// Ask the server to look for changes in its own library.
+    fn start_scan(&self, _full: bool) -> Result<(), RemoteError> {
+        Err(unsupported())
+    }
     fn playlists(&self, _scope: PlaylistScope) -> Result<Vec<RemotePlaylist>, RemoteError> {
         Err(unsupported())
     }
