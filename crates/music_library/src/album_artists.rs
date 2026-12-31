@@ -105,6 +105,9 @@ fn opens_guest_credit(rest: &str) -> bool {
 /// The individual artists named by a combined credit such as "X & Y",
 /// "X feat. Y", "X (with Y)" or "X, Y; Z". A plain name comes back whole.
 pub fn split_credit(name: &str) -> Vec<String> {
+    if is_band_name(name) {
+        return vec![name.trim().to_string()];
+    }
     let mut text = String::with_capacity(name.len());
     let mut bracketed = false;
     for (i, c) in name.char_indices() {
@@ -165,12 +168,24 @@ pub fn join_credit(names: &[String]) -> String {
     }
 }
 
+/// "Sly & The Family Stone", "Echo & the Bunnymen": a joined name with a "the" after the
+/// join is a band, not two people, even when the first word is an artist of its own.
+fn is_band_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    [" & the ", " and the ", " + the "]
+        .iter()
+        .any(|join| lower.contains(join))
+}
+
 pub(crate) fn is_credit_of(primary: &str, other: &str) -> bool {
     if is_various(primary) || is_various(other) {
         return is_various(primary) && is_various(other);
     }
     let (primary, other) = (primary.to_lowercase(), other.to_lowercase());
-    if other == primary || (other.starts_with(&primary) && is_join_marker(&other[primary.len()..]))
+    if other == primary
+        || (other.starts_with(&primary)
+            && is_join_marker(&other[primary.len()..])
+            && !is_band_name(&other))
     {
         return true;
     }
@@ -381,6 +396,9 @@ mod tests {
             ("X, Y; Z", vec!["X", "Y", "Z"]),
             ("X / Y", vec!["X", "Y"]),
             ("X x Y", vec!["X", "Y"]),
+            ("Sly & The Family Stone", vec!["Sly & The Family Stone"]),
+            ("Echo and the Bunnymen", vec!["Echo and the Bunnymen"]),
+            ("X feat. The Weeknd", vec!["X", "The Weeknd"]),
             ("X vs. Y", vec!["X", "Y"]),
             ("AC/DC", vec!["AC/DC"]),
             ("Yan Jun/Taku Unami", vec!["Yan Jun", "Taku Unami"]),
