@@ -2,9 +2,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    Context, ElementId, EventEmitter, Image, InteractiveElement, IntoElement, ParentElement,
-    Pixels, Render, SharedString, Size, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, px, size,
+    Context, EventEmitter, Image, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
+    SharedString, Size, StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
 };
 use gpui_component::{
     VirtualListScrollHandle, h_flex,
@@ -12,13 +11,14 @@ use gpui_component::{
     v_flex, v_virtual_list,
 };
 use nucleo_matcher::{Config, Matcher};
-use ui_components::artist_avatar::artist_avatar;
+use ui_components::cover_thumb::cover_thumb;
 
 use crate::fuzzy::fuzzy_sorted;
 use crate::library_service::LibraryEvent;
 use crate::library_views::albums_view::{
     OpenLibrarySettings, empty_library, has_music_sources, no_matches,
 };
+use crate::library_views::cover_grid::{self, MeasuredGrid};
 use crate::localization::{LangChanged, tr};
 use crate::services::Services;
 use crate::theme_colors::Colors;
@@ -32,7 +32,7 @@ struct LabelRow {
     summary: music_library::LabelSummary,
     name: SharedString,
     count_label: SharedString,
-    covers: Vec<Arc<Image>>,
+    cover: Option<Arc<Image>>,
 }
 
 impl LabelRow {
@@ -41,23 +41,39 @@ impl LabelRow {
         cache: &mut crate::cover_art_cache::CoverArtCache,
         library: &crate::library_service::LibraryService,
     ) -> Self {
-        let covers = summary
+        let cover = summary
             .cover_ids
             .iter()
-            .filter_map(|&id| cache.get_small(Some(id), library))
-            .collect();
+            .find_map(|&id| cache.get_small(Some(id), library));
         Self {
             count_label: tr().n_tracks(summary.track_count).into(),
             name: summary.name.clone().into(),
             summary,
-            covers,
+            cover,
         }
     }
 }
 
 const TOP_PADDING: f32 = 12.;
-const LABEL_ROW_HEIGHT: f32 = 56.;
-const AVATAR_SIZE: f32 = 40.;
+
+/// Cover grid geometry, from the measured width.
+#[derive(Clone, Copy, PartialEq)]
+struct Grid {
+    columns: usize,
+    tile_width: f32,
+    rem: f32,
+}
+
+impl Grid {
+    fn new(width: f32, rem: f32) -> Self {
+        let (columns, tile_width) = cover_grid::grid_metrics(if width > 0. { width } else { 800. });
+        Self {
+            columns,
+            tile_width,
+            rem,
+        }
+    }
+}
 
 /// The Labels tab: every record label in the library, like the Artists tab.
 pub struct LabelsView {
@@ -66,6 +82,8 @@ pub struct LabelsView {
     filter: String,
     matcher: Matcher,
     is_scanning: bool,
+    grid: Grid,
+    measured_width: Pixels,
     item_sizes: Rc<Vec<Size<Pixels>>>,
     scroll_handle: VirtualListScrollHandle,
     _subscription: Subscription,
@@ -85,7 +103,8 @@ impl LabelsView {
             let mut cache = services.cover_art_cache.borrow_mut();
             Self::build_rows(&labels_all, &mut cache, &library)
         };
-        let item_sizes = Self::make_item_sizes(rows.len());
+        let grid = Grid::new(0., 16.);
+        let item_sizes = Self::make_item_sizes(rows.len(), grid);
 
         let subscription =
             cx.subscribe(
@@ -117,6 +136,8 @@ impl LabelsView {
             filter: String::new(),
             matcher: Matcher::new(Config::DEFAULT),
             is_scanning,
+            grid,
+            measured_width: px(0.),
             item_sizes,
             scroll_handle: VirtualListScrollHandle::new(),
             _subscription: subscription,
@@ -140,9 +161,13 @@ impl LabelsView {
             .collect()
     }
 
-    fn make_item_sizes(row_count: usize) -> Rc<Vec<Size<Pixels>>> {
+    fn make_item_sizes(label_count: usize, grid: Grid) -> Rc<Vec<Size<Pixels>>> {
+        let strip = cover_grid::row_height(grid.tile_width, grid.rem, true);
         let mut sizes = vec![size(px(300.), px(TOP_PADDING))];
-        sizes.extend(vec![size(px(300.), px(LABEL_ROW_HEIGHT + 1.)); row_count]);
+        sizes.extend(vec![
+            size(px(300.), px(strip));
+            label_count.div_ceil(grid.columns)
+        ]);
         Rc::new(sizes)
     }
 
@@ -179,7 +204,17 @@ impl LabelsView {
         let mut cache = services.cover_art_cache.borrow_mut();
         self.rows = Self::build_rows(&filtered, &mut cache, &library);
         drop(cache);
-        self.item_sizes = Self::make_item_sizes(self.rows.len());
+        self.item_sizes = Self::make_item_sizes(self.rows.len(), self.grid);
+    }
+}
+
+impl MeasuredGrid for LabelsView {
+    fn measured_width(&self) -> Pixels {
+        self.measured_width
+    }
+
+    fn set_grid_width(&mut self, width: Pixels) {
+        self.measured_width = width;
     }
 }
 
@@ -187,11 +222,10 @@ impl EventEmitter<LabelSelectedEvent> for LabelsView {}
 impl EventEmitter<OpenLibrarySettings> for LabelsView {}
 
 impl Render for LabelsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = Colors::border(cx);
-        let secondary = Colors::secondary(cx);
-        let list_hover = Colors::list_hover(cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted_fg = Colors::muted_foreground(cx);
+        let fallback_bg = Colors::secondary(cx);
+        let list_hover = Colors::list_hover(cx);
 
         if self.is_scanning && self.labels_all.is_empty() {
             return v_flex()
@@ -215,61 +249,90 @@ impl Render for LabelsView {
                 .child(no_matches(tr().no_labels_match.clone()));
         }
 
+        let grid = Grid::new(f32::from(self.measured_width), f32::from(window.rem_size()));
+        if grid != self.grid {
+            self.grid = grid;
+            self.item_sizes = Self::make_item_sizes(self.rows.len(), grid);
+        }
         let item_sizes = self.item_sizes.clone();
         v_flex()
             .size_full()
             .relative()
+            .child(cover_grid::width_probe(cx))
             .child(
                 v_virtual_list(
                     cx.entity().clone(),
-                    "labels_list",
+                    "labels_grid",
                     item_sizes,
                     move |view, visible_range, _window, cx| {
+                        let grid = view.grid;
+                        let cover_size = (grid.tile_width - 2. * cover_grid::TILE_PAD).max(1.);
+                        let (title_h, sub_h) = cover_grid::caption_heights(grid.rem);
                         visible_range
                             .map(|ix| {
                                 if ix == 0 {
                                     return div().w_full().h(px(TOP_PADDING)).into_any_element();
                                 }
-                                let row_ix = ix - 1;
-                                let row = &view.rows[row_ix];
-
-                                h_flex()
+                                let start = (ix - 1) * grid.columns;
+                                let end = (start + grid.columns).min(view.rows.len());
+                                let mut strip = h_flex()
                                     .w_full()
-                                    .h(px(LABEL_ROW_HEIGHT))
-                                    .px_4()
-                                    .items_center()
-                                    .gap_3()
-                                    .border_b(px(1.))
-                                    .border_color(border)
-                                    .hover(|style| style.bg(list_hover))
-                                    .child(artist_avatar(
-                                        &row.covers,
-                                        AVATAR_SIZE,
-                                        secondary,
-                                        muted_fg,
-                                    ))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .child(row.name.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(muted_fg)
-                                            .child(row.count_label.clone()),
-                                    )
-                                    .id(ElementId::NamedInteger("label-row".into(), row_ix as u64))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(row) = this.rows.get(row_ix) {
-                                            cx.emit(LabelSelectedEvent {
-                                                label: row.summary.clone(),
-                                            });
-                                        }
-                                    }))
-                                    .into_any_element()
+                                    .px(px(cover_grid::GRID_PAD_X))
+                                    .gap(px(cover_grid::TILE_GAP))
+                                    .items_start();
+                                for row_ix in start..end {
+                                    let row = &view.rows[row_ix];
+                                    strip = strip.child(
+                                        v_flex()
+                                            .id(("label_tile", row_ix))
+                                            .w(px(grid.tile_width))
+                                            .flex_shrink_0()
+                                            .p(px(cover_grid::TILE_PAD))
+                                            .gap(px(cover_grid::TILE_TEXT_GAP))
+                                            .rounded(px(
+                                                cover_grid::TILE_RADIUS + cover_grid::TILE_PAD
+                                            ))
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(list_hover))
+                                            .child(cover_thumb(
+                                                row.cover.as_ref(),
+                                                cover_size,
+                                                cover_grid::TILE_RADIUS,
+                                                fallback_bg,
+                                                muted_fg,
+                                            ))
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .h(px(title_h))
+                                                    .line_height(px(title_h))
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .text_sm()
+                                                    .child(row.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .h(px(sub_h))
+                                                    .line_height(px(sub_h))
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .whitespace_nowrap()
+                                                    .text_xs()
+                                                    .text_color(muted_fg)
+                                                    .child(row.count_label.clone()),
+                                            )
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if let Some(row) = this.rows.get(row_ix) {
+                                                    cx.emit(LabelSelectedEvent {
+                                                        label: row.summary.clone(),
+                                                    });
+                                                }
+                                            })),
+                                    );
+                                }
+                                strip.into_any_element()
                             })
                             .collect::<Vec<_>>()
                     },
