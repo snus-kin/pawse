@@ -24,6 +24,13 @@ const NAVIDROME_PLACEHOLDERS: [(usize, &str); 3] = [
     (69_228, "83d193cefca2810f217cffd533241508"),
 ];
 
+/// SHA-256 of the same files, the hash the library stores a cover under.
+const NAVIDROME_PLACEHOLDER_SHA256: [&str; 3] = [
+    "6ee8f3c379050e52f8c5cdf7eb215f6d14c38cc7c4d8c59000d619d7a6a07888",
+    "b502979c464ab7a61f79bfd820e23b8dc3eeb36034b0722f7588972fd9fa7392",
+    "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub url: String,
@@ -720,6 +727,10 @@ pub fn is_placeholder_cover(bytes: &[u8]) -> bool {
     NAVIDROME_PLACEHOLDERS
         .iter()
         .any(|(len, md5)| bytes.len() == *len && hex(&Md5::digest(bytes)) == *md5)
+}
+
+pub fn is_placeholder_hash(sha256: &str) -> bool {
+    NAVIDROME_PLACEHOLDER_SHA256.contains(&sha256)
 }
 
 fn list_at<T: for<'de> Deserialize<'de>>(

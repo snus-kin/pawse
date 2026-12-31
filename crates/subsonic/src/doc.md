@@ -10,7 +10,8 @@ classification, ranges, lenient JSON and `redact` (`server_http/src/doc.md`).
 ## Files
 
 - `lib.rs` — `Client`, `Config`, `Song`, `Playlist`, `StructuredLyrics` (+ `LyricsLine`,
-  `CueLine`, `Cue`, `Agent`), `Error`, `is_placeholder_cover`.
+  `CueLine`, `Cue`, `Agent`), `Error`, `is_placeholder_cover`,
+  `is_placeholder_hash`.
 - `tests.rs` — a `TcpListener` stub server.
 
 ## Requests and errors

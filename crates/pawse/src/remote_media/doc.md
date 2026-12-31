@@ -55,8 +55,8 @@ opening a track for playback, saving or moving albums, the cache group in Settin
 - `cover(source_id, key, max_size)` → `SourceMedia::cover`. `HttpMedia::cover` asks
   `is_placeholder_cover` and turns the server's placeholder picture (HTTP 200, see
   `subsonic/src/doc.md`) into `NotFound`, so the caller falls back instead of drawing it.
-  `remote_sync` does not ask: a key the server has no picture for keeps the server's
-  placeholder as its thumbnail, as in the server's own UI.
+  `remote_sync` asks too and records nothing for a placeholder, and treats one stored by an
+  earlier sync (`subsonic::is_placeholder_hash`) as not fetched.
 
 ## For the sound analysis
 

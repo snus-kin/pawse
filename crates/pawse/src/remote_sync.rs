@@ -248,6 +248,12 @@ fn wanted_covers(songs: &[RemoteSong], known: &HashMap<String, String>) -> Vec<W
     wanted
 }
 
+/// Earlier syncs stored the server's placeholder as a cover: drop it, so it is asked again.
+fn forget_placeholders(mut hashes: HashMap<String, String>) -> HashMap<String, String> {
+    hashes.retain(|_, hash| !subsonic::is_placeholder_hash(hash));
+    hashes
+}
+
 fn set_known_covers(
     songs: &mut [RemoteSong],
     known: &HashMap<String, String>,
@@ -280,12 +286,14 @@ pub fn sync_server(
         .and_then(|mut songs| {
             let known = repo
                 .remote_cover_hashes(source_id)
+                .map(forget_placeholders)
                 .map_err(|e| Failure::Local(e.into()))?;
             let wanted = wanted_covers(&songs, &known);
             let shown = if wanted.is_empty() {
                 HashMap::new()
             } else {
                 repo.remote_song_cover_hashes(source_id)
+                    .map(forget_placeholders)
                     .map_err(|e| Failure::Local(e.into()))?
             };
             set_known_covers(&mut songs, &known, &shown);
@@ -494,6 +502,7 @@ pub fn fetch_covers(
 /// the thread that stores covers never waits on image decoding.
 enum Fetched {
     Empty,
+    Placeholder,
     Cover {
         hash: String,
         /// `None` when a cover with this hash was already thumbnailed.
@@ -553,7 +562,13 @@ fn fetch_covers_by(
                         };
                         let result = client
                             .cover_art(&cover.key, music_library::thumbnail::LARGE_SIZE)
-                            .map(|bytes| prepare_cover(bytes, thumbnailed));
+                            .map(|bytes| {
+                                if client.is_placeholder_cover(&bytes) {
+                                    Fetched::Placeholder
+                                } else {
+                                    prepare_cover(bytes, thumbnailed)
+                                }
+                            });
                         if tx.send((place, result)).is_err() {
                             break;
                         }
@@ -606,6 +621,12 @@ fn fetch_covers_by(
             done += 1;
             let key = &wanted[place].key;
             let hash = match result {
+                // Not recorded: the song keeps what it shows and the next sync asks again.
+                // ponytail: a song with no art is re-fetched every sync, remember the miss if that costs.
+                Ok(Fetched::Placeholder) => {
+                    unreachable = 0;
+                    continue;
+                }
                 Ok(Fetched::Cover { hash, thumbs }) => {
                     unreachable = 0;
                     if let Some(thumbs) = thumbs
@@ -684,6 +705,19 @@ mod tests {
             )
             .unwrap();
         bytes
+    }
+
+    #[test]
+    fn a_stored_placeholder_counts_as_no_cover() {
+        let hashes = HashMap::from([
+            ("real".to_string(), music_library::sha256_hex(&png())),
+            (
+                "blue".to_string(),
+                "273a4dbd61dfbb0a12d5d8ffe780eb7a3d4d000bc9771c5411cc70ae4dfa8a1f".to_string(),
+            ),
+        ]);
+        let kept: Vec<_> = forget_placeholders(hashes).into_keys().collect();
+        assert_eq!(kept, ["real"]);
     }
 
     type CoverReply = (&'static str, &'static str, Vec<u8>);
