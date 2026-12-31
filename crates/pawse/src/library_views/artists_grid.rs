@@ -58,7 +58,7 @@ fn cover_size(tile_width: f32) -> f32 {
     (tile_width - 2. * TILE_PAD).max(1.)
 }
 
-fn picture_height(cover_size: f32, photos: bool) -> f32 {
+pub(super) fn picture_height(cover_size: f32, photos: bool) -> f32 {
     if photos {
         cover_size
     } else {

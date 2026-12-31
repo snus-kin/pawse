@@ -1,4 +1,5 @@
 pub mod deezer;
+pub mod label;
 mod lookup;
 pub mod musicbrainz;
 pub mod wikipedia;

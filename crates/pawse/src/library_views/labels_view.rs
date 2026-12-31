@@ -1,8 +1,10 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    Context, EventEmitter, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
-    SharedString, Size, StatefulInteractiveElement, Styled, Subscription, Window, div, px, size,
+    AnyElement, AppContext, Context, EventEmitter, Hsla, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, Render, RenderImage, SharedString, Size,
+    StatefulInteractiveElement, Styled, StyledImage, Subscription, Window, div, img, px, size,
 };
 use gpui_component::{
     VirtualListScrollHandle, h_flex,
@@ -11,7 +13,11 @@ use gpui_component::{
 };
 use nucleo_matcher::{Config, Matcher};
 
+use artist_info::Lookup;
+
+use crate::artist_photos::PhotoTiles;
 use crate::fuzzy::fuzzy_sorted;
+use crate::label_logos;
 use crate::library_service::LibraryEvent;
 use crate::library_views::albums_view::{
     OpenLibrarySettings, empty_library, has_music_sources, no_matches,
@@ -53,6 +59,28 @@ impl LabelRow {
 }
 
 const TOP_PADDING: f32 = 12.;
+const LOGO_PX: u32 = 300;
+const LOGO_INSET: f32 = 8.;
+
+/// A logo kept whole and centred in the space a fan of covers would take.
+fn logo_tile(image: Arc<RenderImage>, width: f32, height: f32, bg: Hsla) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(cover_grid::TILE_RADIUS))
+        .bg(bg)
+        .child(
+            img(image)
+                .w(px((width - 2. * LOGO_INSET).max(1.)))
+                .h(px((height - 2. * LOGO_INSET).max(1.)))
+                .object_fit(ObjectFit::Contain),
+        )
+        .into_any_element()
+}
 
 /// Cover grid geometry, from the measured width.
 #[derive(Clone, Copy, PartialEq)]
@@ -81,6 +109,9 @@ pub struct LabelsView {
     hide_single: bool,
     sort: (LabelsSort, bool),
     covers: GridCovers,
+    /// Logos found online, by label name.
+    logos: PhotoTiles,
+    lookup: Lookup,
     matcher: Matcher,
     is_scanning: bool,
     grid: Grid,
@@ -156,6 +187,8 @@ impl LabelsView {
             hide_single,
             sort,
             covers,
+            logos: PhotoTiles::new(LOGO_PX),
+            lookup: Lookup::new(),
             filter: String::new(),
             matcher: Matcher::new(Config::DEFAULT),
             is_scanning,
@@ -182,6 +215,40 @@ impl LabelsView {
 
     fn covers_mut(&mut self) -> &mut GridCovers {
         &mut self.covers
+    }
+
+    /// Look for the logos of the tiles in view, when the internet may be used.
+    fn ensure_logos(&mut self, span: std::ops::Range<usize>, cx: &mut Context<Self>) {
+        if !cx.global::<SettingsStore>().artist_info_from_internet() {
+            return;
+        }
+        let names = self.rows[span.clone()]
+            .iter()
+            .map(|row| row.summary.name.as_str());
+        let wanted = self.logos.wanted(span.len(), names, cx);
+        if wanted.is_empty() {
+            return;
+        }
+        let lookup = self.lookup.clone();
+        cx.spawn(async move |this, cx| {
+            for name in wanted {
+                let photo = {
+                    let lookup = lookup.clone();
+                    let name = name.clone();
+                    cx.background_spawn(async move {
+                        let bytes = label_logos::logo_bytes(&lookup, &name, true)?;
+                        label_logos::decode(&bytes, LOGO_PX)
+                    })
+                    .await
+                };
+                let _ = this.update(cx, |this, cx| {
+                    if this.logos.finish(name, photo, cx) {
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// Fetch the large covers of the tiles in view.
@@ -319,6 +386,7 @@ impl Render for LabelsView {
                             let end = (last * grid.columns).min(view.rows.len());
                             if start < end {
                                 view.ensure_tiles(start..end, cx);
+                                view.ensure_logos(start..end, cx);
                             }
                         }
                         let cache = cx.global::<Services>().cover_art_cache.clone();
@@ -350,13 +418,21 @@ impl Render for LabelsView {
                                             .cursor_pointer()
                                             .hover(|s| s.bg(list_hover))
                                             .text_center()
-                                            .child(artists_grid::flow_picture(
-                                                &row.tile_covers,
-                                                cover_size,
-                                                fallback_bg,
-                                                muted_fg,
-                                                &mut cache,
-                                            ))
+                                            .child(match view.logos.get(&row.summary.name) {
+                                                Some(logo) => logo_tile(
+                                                    logo,
+                                                    cover_size,
+                                                    artists_grid::picture_height(cover_size, false),
+                                                    fallback_bg,
+                                                ),
+                                                None => artists_grid::flow_picture(
+                                                    &row.tile_covers,
+                                                    cover_size,
+                                                    fallback_bg,
+                                                    muted_fg,
+                                                    &mut cache,
+                                                ),
+                                            })
                                             .child(
                                                 div()
                                                     .w_full()

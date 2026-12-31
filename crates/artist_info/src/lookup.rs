@@ -6,7 +6,7 @@ use cover_search::{Error, agent, get_bytes, musicbrainz_turn};
 use ureq::Agent;
 
 use crate::musicbrainz::{self, ArtistFacts, VARIOUS_ARTISTS};
-use crate::{Bio, Candidate, TitlePage, deezer, wikipedia};
+use crate::{Bio, Candidate, TitlePage, deezer, label, wikipedia};
 
 const BUSY_RETRIES: u32 = 2;
 const BUSY_PAUSE: Duration = Duration::from_secs(2);
@@ -76,6 +76,25 @@ impl Lookup {
         }
         match &facts.wikidata {
             Some(qid) => wikipedia::summary(&self.agent, qid, lang),
+            None => Ok(None),
+        }
+    }
+
+    /// The logo of a record label, when MusicBrainz knows it under this name and links a
+    /// Commons file or a Wikidata item with a logo.
+    pub fn label_logo(&self, name: &str) -> Result<Option<Vec<u8>>, Error> {
+        let found = self.musicbrainz(|agent| label::search(agent, name, SEARCH_LIMIT))?;
+        let Some(candidate) = found.iter().find(|c| names_match(name, c)) else {
+            return Ok(None);
+        };
+        let links = self.musicbrainz(|agent| label::links(agent, &candidate.id))?;
+        let file = match (links.image, links.wikidata) {
+            (Some(file), _) => Some(file),
+            (None, Some(qid)) => label::wikidata_logo(&self.agent, &qid)?,
+            (None, None) => None,
+        };
+        match file {
+            Some(file) => get_bytes(&self.agent, &label::logo_url(&file)).map(Some),
             None => Ok(None),
         }
     }
