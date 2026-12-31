@@ -2898,6 +2898,20 @@ impl LibraryRepository for SqliteLibrary {
               GROUP BY t.label ORDER BY COUNT(*) DESC, t.label LIMIT 1)",
             [],
         )?;
+        // "K" and "K Records" are one label: use the spelling most albums carry.
+        let counts: Vec<(String, i64)> = conn
+            .prepare(
+                "SELECT label, COUNT(*) FROM albums WHERE label IS NOT NULL AND label <> '' \
+                 GROUP BY label",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (variant, wanted) in crate::labels::rationalise(&counts) {
+            conn.execute(
+                "UPDATE albums SET label = ?1 WHERE label = ?2",
+                [wanted, variant],
+            )?;
+        }
         Ok(())
     }
 

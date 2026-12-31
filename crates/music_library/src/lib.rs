@@ -12,6 +12,7 @@ pub mod thumbnail;
 pub use adoption::normalize_tag;
 pub use error::{LibraryError, Result};
 pub use genres::normalize_genres;
+pub mod labels;
 pub use models::{
     Album, AlbumInfoRow, AlbumSearchEntry, AlbumSummary, Artist, ArtistGrouping, ArtistInfoRow,
     ArtistOverride, ArtistSummary, ArtistTitles, CoverArt, FilePlaylist, FilePlaylistChanges,
@@ -7305,6 +7306,30 @@ mod tests {
         let warp = lib.tracks_by_label("Warp").unwrap();
         assert_eq!(warp.len(), 2);
         assert!(lib.tracks_by_label("Nope").unwrap().is_empty());
+    }
+
+    #[test]
+    fn spellings_of_a_label_are_folded_into_the_most_used_one() {
+        let (lib, _path) = create_test_db();
+        let track = |n: u32, album: &str, label: &str| {
+            let mut t = scan_track(&format!("/m/{n}.flac"), &format!("T{n}"));
+            t.album_title = Some(album.into());
+            t.label = Some(label.into());
+            t
+        };
+        scan(
+            &lib,
+            vec![
+                track(1, "A", "K"),
+                track(2, "B", "K Records"),
+                track(3, "C", "K Records"),
+                track(4, "D", "Erstwhile"),
+                track(5, "E", "Erstwhile Records"),
+            ],
+        );
+        lib.resolve_album_years().unwrap();
+        let labels: Vec<String> = lib.labels().unwrap().into_iter().map(|l| l.name).collect();
+        assert_eq!(labels, ["Erstwhile Records", "K Records"]);
     }
 
     #[test]
