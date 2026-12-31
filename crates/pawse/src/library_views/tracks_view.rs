@@ -31,7 +31,7 @@ use crate::library_views::track_row::{
     TITLE_MIN_WIDTH, artist_column, build_haystacks, guest_credits,
 };
 use crate::localization::{LangChanged, tr};
-use crate::now_playing::NavigateToArtistRequested;
+use crate::now_playing::{NavigateToArtistRequested, NavigateToLabelRequested};
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
 
@@ -91,6 +91,7 @@ pub struct TracksView {
     _status_subscription: Subscription,
     _library_subscription: Subscription,
     _album_info_subscription: Subscription,
+    _label_subscription: Subscription,
     _album_info_resize: Subscription,
     _lang_subscription: Subscription,
 }
@@ -210,6 +211,11 @@ impl TracksView {
             },
         );
 
+        let label_subscription =
+            cx.subscribe(&album_info, |_, _, event: &NavigateToLabelRequested, cx| {
+                cx.emit(event.clone());
+            });
+
         let album_info_resize = cx.subscribe(&album_info, |this, info, _: &HeightChanged, cx| {
             let height = info.read(cx).height();
             if height == this.header_height {
@@ -249,6 +255,7 @@ impl TracksView {
             _status_subscription: status_subscription,
             _library_subscription: library_subscription,
             _album_info_subscription: album_info_subscription,
+            _label_subscription: label_subscription,
             _album_info_resize: album_info_resize,
             _lang_subscription: lang_subscription,
         }
@@ -339,6 +346,7 @@ impl TracksView {
 }
 
 impl EventEmitter<NavigateToArtistRequested> for TracksView {}
+impl EventEmitter<NavigateToLabelRequested> for TracksView {}
 
 impl Render for TracksView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

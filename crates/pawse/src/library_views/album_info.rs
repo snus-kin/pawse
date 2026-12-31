@@ -13,7 +13,7 @@ use crate::theme_colors::Colors;
 use ui_components::cover_thumb::cover_tile;
 
 use crate::cache_fill::FillTarget;
-use crate::now_playing::NavigateToArtistRequested;
+use crate::now_playing::{NavigateToArtistRequested, NavigateToLabelRequested};
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
 use crate::similar_tracks::genres;
@@ -282,6 +282,7 @@ fn tag_display(genres: &[String]) -> (SharedString, Option<SharedString>) {
 }
 
 impl EventEmitter<NavigateToArtistRequested> for AlbumInfo {}
+impl EventEmitter<NavigateToLabelRequested> for AlbumInfo {}
 impl EventEmitter<HeightChanged> for AlbumInfo {}
 
 impl Render for AlbumInfo {
@@ -421,11 +422,21 @@ impl Render for AlbumInfo {
                 div()
             })
             .when(!self.label.is_empty(), |column| {
+                let name = self.label.to_string();
                 column.child(
-                    div()
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .child(self.label.clone()),
+                    h_flex().child(
+                        div()
+                            .id(("album_label", album_id as u64))
+                            .text_sm()
+                            .text_color(muted_fg)
+                            .cursor_pointer()
+                            .border_b(px(1.))
+                            .hover(|s| s.border_color(muted_fg))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(NavigateToLabelRequested { name: name.clone() });
+                            }))
+                            .child(self.label.clone()),
+                    ),
                 )
             })
             .when_some(self.release_id.clone(), |column, release| {

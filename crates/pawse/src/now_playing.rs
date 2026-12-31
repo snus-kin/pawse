@@ -28,6 +28,11 @@ pub struct NavigateToArtistRequested {
 }
 
 #[derive(Clone, Debug)]
+pub struct NavigateToLabelRequested {
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
 pub struct ToggleCoverModeRequested;
 
 pub struct NowPlaying {

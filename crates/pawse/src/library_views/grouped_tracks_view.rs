@@ -178,7 +178,16 @@ impl Scope {
     }
 
     fn is_genre(&self) -> bool {
+        matches!(self, Scope::Genre { .. })
+    }
+
+    /// Pages that mix artists, so each album says whose it is.
+    fn shows_artist(&self) -> bool {
         matches!(self, Scope::Genre { .. } | Scope::Label { .. })
+    }
+
+    fn is_label(&self) -> bool {
+        matches!(self, Scope::Label { .. })
     }
 
     fn wants_card(&self) -> bool {
@@ -290,13 +299,13 @@ impl GroupedTracksView {
                 0..tracks_all.len(),
                 &albums,
                 &credits,
-                scope.is_genre(),
+                scope.shows_artist(),
                 &title,
                 &services.library,
                 &mut cache,
             )
         };
-        let partial_albums = if scope.is_genre() {
+        let partial_albums = if scope.shows_artist() {
             HashSet::new()
         } else {
             Self::compute_partial_albums(&tracks_all, &services.library)
@@ -330,7 +339,7 @@ impl GroupedTracksView {
                 show_full: false,
                 grid,
                 release_kinds: &HashMap::new(),
-                by_year: music_library::album_artists::is_various(&title),
+                by_year: music_library::album_artists::is_various(&title) || scope.is_label(),
             }),
         );
 
@@ -464,7 +473,7 @@ impl GroupedTracksView {
 
     /// Ask MusicBrainz what kind of release each album is, once a week at most.
     fn load_release_kinds(&mut self, cx: &mut Context<Self>) {
-        if self.scope.is_genre() || self.kinds_loading || !self.release_kinds.is_empty() {
+        if self.scope.shows_artist() || self.kinds_loading || !self.release_kinds.is_empty() {
             return;
         }
         let library = cx.global::<Services>().library.clone();
@@ -536,7 +545,7 @@ impl GroupedTracksView {
             show_full: self.show_full_albums,
             grid: self.grid,
             release_kinds: &self.release_kinds,
-            by_year: music_library::album_artists::is_various(&self.title),
+            by_year: music_library::album_artists::is_various(&self.title) || self.scope.is_label(),
         });
         let (items, sizes) = Self::build_items(&self.groups, tr(), header, release);
         self.items = items;
@@ -705,7 +714,7 @@ impl GroupedTracksView {
         let services = cx.global::<Services>();
         let library = services.library.clone();
         let mut cover_cache = services.cover_art_cache.borrow_mut();
-        let with_artist = self.scope.is_genre();
+        let with_artist = self.scope.shows_artist();
         self.groups = if self.filter.is_empty() {
             group_runs(
                 &self.tracks_all,
@@ -919,7 +928,7 @@ fn build_haystacks(
     albums: &HashMap<i64, AlbumMeta>,
     credits: &HashMap<i64, SharedString>,
 ) -> Vec<String> {
-    if !scope.is_genre() && credits.is_empty() {
+    if !scope.shows_artist() && credits.is_empty() {
         return Vec::new();
     }
     tracks
@@ -930,7 +939,7 @@ fn build_haystacks(
                 hay.push(' ');
                 hay.push_str(credit);
             }
-            if !scope.is_genre() {
+            if !scope.shows_artist() {
                 return hay;
             }
             if let Some(meta) = track.album_id.and_then(|id| albums.get(&id)) {
@@ -1716,10 +1725,12 @@ fn release_strip(
             continue;
         };
         let target = MenuTarget::Album(album_id);
-        let year: SharedString = match (&group.year_label, &group.with) {
-            (Some(year), Some(with)) => format!("{year} \u{00b7} {with}").into(),
-            (Some(only), None) | (None, Some(only)) => only.clone(),
-            (None, None) => SharedString::default(),
+        let year: SharedString = match (&group.artist, &group.year_label, &group.with) {
+            // A label's page has years as headings, so the caption names the artist.
+            (Some((_, artist)), _, _) => artist.clone(),
+            (None, Some(year), Some(with)) => format!("{year} \u{00b7} {with}").into(),
+            (None, Some(only), None) | (None, None, Some(only)) => only.clone(),
+            (None, None, None) => SharedString::default(),
         };
         row = row.child(
             v_flex()

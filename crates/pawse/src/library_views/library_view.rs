@@ -18,7 +18,9 @@ use crate::library_views::playlists_view::{
 use crate::library_views::tracks_view::TracksView;
 use crate::library_views::view_menu::ViewMenuTab;
 use crate::localization::tr;
-use crate::now_playing::{NavigateToAlbumRequested, NavigateToArtistRequested};
+use crate::now_playing::{
+    NavigateToAlbumRequested, NavigateToArtistRequested, NavigateToLabelRequested,
+};
 use crate::playback_queue::QueueSource;
 use crate::services::Services;
 use crate::settings_store::SettingsStore;
@@ -57,7 +59,7 @@ enum NavEntry {
     AlbumTracks {
         album_id: i64,
         view: Entity<TracksView>,
-        _sub: Subscription,
+        _subs: [Subscription; 2],
     },
     ArtistTracks {
         artist_id: i64,
@@ -465,13 +467,18 @@ impl LibraryView {
 
     fn show_album_tracks(&mut self, album: music_library::AlbumSummary, cx: &mut Context<Self>) {
         let view = cx.new(|cx| TracksView::new(&album, cx));
-        let sub = cx.subscribe(&view, |this, _, event: &NavigateToArtistRequested, cx| {
-            this.navigate_to_artist(event.artist_id, event.track_id, cx);
-        });
+        let subs = [
+            cx.subscribe(&view, |this, _, event: &NavigateToArtistRequested, cx| {
+                this.navigate_to_artist(event.artist_id, event.track_id, cx);
+            }),
+            cx.subscribe(&view, |this, _, event: &NavigateToLabelRequested, cx| {
+                this.navigate_to_label(&event.name, cx);
+            }),
+        ];
         self.push_entry(NavEntry::AlbumTracks {
             album_id: album.id,
             view,
-            _sub: sub,
+            _subs: subs,
         });
         cx.emit(LibraryViewEvent::StateChanged);
         cx.notify();
@@ -506,6 +513,18 @@ impl LibraryView {
         });
         cx.emit(LibraryViewEvent::StateChanged);
         cx.notify();
+    }
+
+    fn navigate_to_label(&mut self, name: &str, cx: &mut Context<Self>) {
+        let found = cx
+            .global::<Services>()
+            .library
+            .labels()
+            .into_iter()
+            .find(|label| label.name == name);
+        if let Some(label) = found {
+            self.show_label_tracks(label, cx);
+        }
     }
 
     fn show_label_tracks(&mut self, label: music_library::LabelSummary, cx: &mut Context<Self>) {
