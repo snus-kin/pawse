@@ -676,6 +676,7 @@ fn genres_line(facts: &ArtistFacts) -> Option<String> {
     (!genres.is_empty()).then(|| genres.join(", "))
 }
 
+#[cfg(test)]
 fn members_line(facts: &ArtistFacts, strings: &ArtistCardStrings) -> Option<String> {
     member_line(facts, strings).map(|line| line.text)
 }

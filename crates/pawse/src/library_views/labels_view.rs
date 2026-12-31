@@ -158,7 +158,7 @@ impl LabelsView {
                 },
             );
         let lang_subscription = cx.subscribe(&lang_event_bus, |this, _, _: &LangChanged, cx| {
-            this.recompute_visible(cx);
+            this.recompute_visible();
             cx.notify();
         });
 
@@ -174,7 +174,7 @@ impl LabelsView {
             if hide != this.hide_single || sort != this.sort {
                 this.hide_single = hide;
                 this.sort = sort;
-                this.recompute_visible(cx);
+                this.recompute_visible();
                 this.scroll_handle
                     .scroll_to_item(0, gpui::ScrollStrategy::Top);
                 cx.notify();
@@ -200,13 +200,13 @@ impl LabelsView {
             _lang_subscription: lang_subscription,
             _settings_observer: settings_observer,
         };
-        this.recompute_visible(cx);
+        this.recompute_visible();
         this
     }
 
     fn reload_source(&mut self, cx: &mut Context<Self>) {
         self.labels_all = cx.global::<Services>().library.labels();
-        self.recompute_visible(cx);
+        self.recompute_visible();
     }
 
     fn build_rows(labels: &[music_library::LabelSummary]) -> Vec<LabelRow> {
@@ -275,13 +275,13 @@ impl LabelsView {
             return;
         }
         self.filter = trimmed;
-        self.recompute_visible(cx);
+        self.recompute_visible();
         self.scroll_handle
             .scroll_to_item(0, gpui::ScrollStrategy::Top);
         cx.notify();
     }
 
-    fn recompute_visible(&mut self, cx: &mut Context<Self>) {
+    fn recompute_visible(&mut self) {
         let hide_single = self.hide_single;
         let (sort, desc) = self.sort;
         let mut visible: Vec<music_library::LabelSummary> = self
